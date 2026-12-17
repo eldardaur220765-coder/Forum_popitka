@@ -1,4 +1,4 @@
-name: Deploy BLACK DISTRICT to GitHub Pages
+name: Deploy Ministry of Communication to GitHub Pages
 on:
   push:
     branches: [main]
