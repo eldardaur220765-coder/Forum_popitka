@@ -1,20 +1,23 @@
-# BLACK DISTRICT
+# Министерство Общения
 
-A responsive multi-page community forum prototype.
+Многостраничный форум сообщества «Министерство Общения».
 
-## Pages
-- Home and forum categories
-- Topic discussions and topic creation
-- Member directory
-- Sign in and registration
-- Administration and founder panels
+## Разделы
+- Главная страница сообщества
+- Обсуждения с поиском и фильтром по разделам
+- Страница отдельной темы и ответы
+- Создание публикаций
+- Каталог участников и их ролей
+- Вход и регистрация
+- Панель модерации
+- Панель основателя для назначения ролей
 
-## Hosting
-The project is configured for GitHub Pages through the workflow in
-`.github/workflows/pages.yml`.
+## Публикация
+Сайт публикуется через GitHub Pages с помощью workflow в папке .github/workflows/pages.yml.
 
-## Prototype limitations
-This version stores demo accounts, roles, topics, and replies in browser
-localStorage. Data is local to each browser and is not shared between visitors.
-Do not use real passwords or sensitive personal information. A production
-forum requires server-side authentication, authorization, and a shared database.
+## Демо-аккаунты
+- Основатель: owner / own123
+- Администратор: Admin / admin123
+
+## Ограничения прототипа
+Данные аккаунтов, ролей, тем и ответов хранятся в localStorage браузера. Они не синхронизируются между посетителями и не защищены сервером. Не используйте реальные пароли и личную информацию. Для полноценного публичного форума потребуется серверная авторизация, проверка ролей на сервере и общая база данных.
