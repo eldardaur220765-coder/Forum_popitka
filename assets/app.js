@@ -1,3 +1,8 @@
+if(location.hostname.endsWith('.github.io')){
+ const legacy=document.createElement('script');
+ legacy.src='assets/app-static.js';
+ document.head.appendChild(legacy);
+}else{
 (()=>{
 'use strict';
 
@@ -250,3 +255,4 @@ async function boot(){
 }
 boot();
 })();
+}
