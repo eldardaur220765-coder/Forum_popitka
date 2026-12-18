@@ -29,7 +29,7 @@ function loadDB(){
   const saved=JSON.parse(localStorage.getItem(KEY));
   if(saved&&Array.isArray(saved.users)&&Array.isArray(saved.topics)){
    if(!Array.isArray(saved.categories))saved.categories=[];
-   saved.topics.forEach(t=>{if(!Array.isArray(t.replies))t.replies=[];if(typeof t.locked!=='boolean')t.locked=false});
+   saved.topics.forEach(t=>{if(!Array.isArray(t.replies))t.replies=[];if(typeof t.locked!=='boolean')t.locked=false;if(!['global','user','mod','admin','owner'].includes(t.replyMinRole))t.replyMinRole='global'});
    saved.users.forEach(u=>{if(u.role==='vip')u.role='user'});
    if(!['user','mod','admin','owner'].includes(saved.replyMinRole))saved.replyMinRole='user';
    return saved;
@@ -47,8 +47,11 @@ function canDeleteTopic(){return ['owner','admin'].includes(currentUser()?.role)
 function canDeleteSection(){return currentUser()?.role==='owner'}
 function canManageTopicLock(){return ['owner','admin'].includes(currentUser()?.role)}
 const ROLE_LEVEL={user:0,mod:1,admin:2,owner:3};
-function canReply(){const u=currentUser();return !!u&&(ROLE_LEVEL[u.role]??-1)>=(ROLE_LEVEL[db.replyMinRole||'user']??0)}
+function effectiveReplyRole(topic){return ['user','mod','admin','owner'].includes(topic?.replyMinRole)?topic.replyMinRole:(db.replyMinRole||'user')}
+function canReply(topic){const u=currentUser();return !!u&&(ROLE_LEVEL[u.role]??-1)>=(ROLE_LEVEL[effectiveReplyRole(topic)]??0)}
 function replyRoleName(role){return ROLE_NAMES[role]||'Участник'}
+function replyRuleOptions(value){return [['global','Общие настройки форума'],['user','Участник и выше'],['mod','Модератор и выше'],['admin','Администратор и выше'],['owner','Только основатель']].map(([role,label])=>'<option value="'+role+'" '+(value===role?'selected':'')+'>'+label+'</option>').join('')}
+function replyRuleDescription(topic){const role=effectiveReplyRole(topic);return topic.replyMinRole==='global'?'Используется общее правило: '+replyRoleName(role)+' и выше.':'Для этой темы: '+replyRoleName(role)+' и выше.'}
 function toggleTopicLock(topic){
  if(!topic||!canManageTopicLock())return false;
  topic.locked=!topic.locked;
@@ -172,17 +175,19 @@ function topicPage(){
  const replies=topic.replies.length?topic.replies.map(reply=>'<article class="reply-card"><div class="userline"><span class="avatar">'+letter(reply.author)+'</span><div><b>'+esc(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p>'+esc(reply.body)+'</p></article>').join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
+ const replyRule=canCreateTopics()?'<section class="panel reply-settings"><h2>Настройки ответов</h2><p class="page-lead">Выберите, с какой роли можно отвечать именно в этой теме.</p><label class="label" for="topicReplyMinRole">Минимальная роль для ответа</label><select class="field" id="topicReplyMinRole">'+replyRuleOptions(topic.replyMinRole||'global')+'</select><div id="topicReplySettingStatus" class="topic-meta" aria-live="polite">'+esc(replyRuleDescription(topic))+'</div></section>':'';
  let replyArea='';
  if(topic.locked)replyArea='<div class="notice warning">Тема заблокирована. Оставлять новые ответы нельзя. Разблокировать тему могут основатель и администратор.</div>';
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
- else if(!canReply())replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(db.replyMinRole))+'</div>';
+ else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
  else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary">Отправить ответ</button></form>';
- shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+esc(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article><div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
+ shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+esc(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
+ $('#topicReplyMinRole')?.addEventListener('change',e=>{if(!canCreateTopics())return;topic.replyMinRole=['global','user','mod','admin','owner'].includes(e.target.value)?e.target.value:'global';save();location.reload()});
  $('#toggleTopicLock')?.addEventListener('click',()=>{if(!canManageTopicLock())return;if(!toggleTopicLock(topic))return;location.reload()});
  $('#deleteTopic')?.addEventListener('click',()=>{if(!canDeleteTopic())return;if(!confirm('Удалить тему и все ответы?'))return;if(removeTopic(topic.id))location.href=category?sectionUrl(category):'forum.html'});
  $('#replyForm')?.addEventListener('submit',e=>{
   e.preventDefault();
-  if(topic.locked||!canReply()){alert('У вас нет права оставлять ответы в этой теме.');location.reload();return}
+  if(topic.locked||!canReply(topic)){alert('У вас нет права оставлять ответы в этой теме.');location.reload();return}
   const body=e.currentTarget.elements.body.value.trim();
   if(!body)return;
   topic.replies.push({author:currentUser().login,body,created:Date.now()});
@@ -201,14 +206,14 @@ function createTopic(){
   shell('<section class="content"><div class="panel">'+empty('Сначала выберите раздел','Создать тему можно только внутри уже существующего раздела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');
   return;
  }
- shell('<section class="content"><a class="topic-meta section-back" href="'+sectionUrl(selected)+'">'+svgIcon('back')+' '+esc(selected.name)+'</a><div class="panel" style="max-width:720px;margin-top:15px"><div class="eyebrow">НОВАЯ ПУБЛИКАЦИЯ</div><h1 class="page-title">Создать тему</h1><p class="page-lead">Тема будет опубликована только в выбранном разделе.</p><div class="selected-category"><div><span class="selected-label">Раздел публикации</span><strong>'+esc(selected.name)+'</strong></div></div><form class="form" id="topicForm" style="margin-top:23px"><label class="label">Заголовок<input class="field" name="title" maxlength="120" placeholder="Кратко обозначьте тему" required></label><label class="label">Текст сообщения<textarea class="field" name="body" maxlength="10000" placeholder="Напишите подробнее..." required></textarea></label><button class="primary">Опубликовать в разделе</button></form></div></section>');
+ shell('<section class="content"><a class="topic-meta section-back" href="'+sectionUrl(selected)+'">'+svgIcon('back')+' '+esc(selected.name)+'</a><div class="panel" style="max-width:720px;margin-top:15px"><div class="eyebrow">НОВАЯ ПУБЛИКАЦИЯ</div><h1 class="page-title">Создать тему</h1><p class="page-lead">Тема будет опубликована только в выбранном разделе.</p><div class="selected-category"><div><span class="selected-label">Раздел публикации</span><strong>'+esc(selected.name)+'</strong></div></div><form class="form" id="topicForm" style="margin-top:23px"><label class="label">Заголовок<input class="field" name="title" maxlength="120" placeholder="Кратко обозначьте тему" required></label><label class="label">Текст сообщения<textarea class="field" name="body" maxlength="10000" placeholder="Напишите подробнее..." required></textarea></label><label class="label">Кто может оставлять ответы<select class="field" name="replyMinRole">'+replyRoleOptions('global')+'</select><span class="topic-meta">Это правило будет действовать только для созданной темы. Его можно изменить позже.</span></label><button class="primary">Опубликовать в разделе</button></form></div></section>');
  $('#topicForm').addEventListener('submit',e=>{
   e.preventDefault();
   if(!currentUser()){location.replace('login.html');return}
   if(!canCreateTopics()){location.replace(sectionUrl(selected));return}
   const form=e.currentTarget,title=form.elements.title.value.trim(),body=form.elements.body.value.trim();
   if(!title||!body)return;
-  db.topics.push({id:'topic-'+Date.now()+'-'+Math.floor(Math.random()*10000),title,body,category:selected.name,author:currentUser().login,created:Date.now(),replies:[]});
+  db.topics.push({id:'topic-'+Date.now()+'-'+Math.floor(Math.random()*10000),title,body,category:selected.name,author:currentUser().login,created:Date.now(),replyMinRole:form.elements.replyMinRole.value||'global',replies:[]});
   save();
   location.href=sectionUrl(selected);
  });
