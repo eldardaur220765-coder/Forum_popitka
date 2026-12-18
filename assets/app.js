@@ -70,7 +70,7 @@ function bindSectionForm(render){
 }
 function letter(name){return esc(String(name||'?').trim().charAt(0).toUpperCase()||'?')}
 function topicUrl(t){return 'topic.html?id='+encodeURIComponent(t.id)}
-function topicCard(t){return '<article class="topic-row"><div><h3><a href="'+topicUrl(t)+'">'+esc(t.title)+'</a></h3><div class="topic-meta">'+categoryBadge(t.category)+' &nbsp; '+esc(t.author)+' · '+date(t.created)+' · '+(t.replies||[]).length+' ответов</div></div><a class="topic-meta" href="'+topicUrl(t)+'">Открыть</a></article>'}
+function topicCard(t){return '<article class="topic-row"><div class="topic-main"><span class="topic-icon">'+svgIcon('chat')+'</span><div class="topic-copy"><h3><a href="'+topicUrl(t)+'">'+esc(t.title)+'</a></h3><div class="topic-meta">'+categoryBadge(t.category)+' &nbsp; '+esc(t.author)+' · '+date(t.created)+' · '+(t.replies||[]).length+' ответов</div></div></div><a class="topic-open" href="'+topicUrl(t)+'">Открыть '+svgIcon('arrow')+'</a></article>'}
 function empty(title,description){return '<div class="empty-state"><strong>'+esc(title)+'</strong>'+esc(description)+'</div>'}
 function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
