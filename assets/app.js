@@ -40,6 +40,48 @@ function loadDB(){
 const db=loadDB();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){alert('Не удалось сохранить данные в браузере. Возможно, хранилище переполнено.');return false}}
 save();
+const LOGIN_LIMIT_KEY='bd_forum_login_limits_v1';
+const LOGIN_MAX_ATTEMPTS=3;
+const LOGIN_WINDOW_MS=15*60*1000;
+function readLoginLimits(){
+ try{
+  const value=JSON.parse(localStorage.getItem(LOGIN_LIMIT_KEY)||'{}');
+  return value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+ }catch(e){return {}}
+}
+function getLoginAttemptState(login){
+ const key=String(login??'').trim().toLocaleLowerCase('ru');
+ if(!key)return {count:0,lockedUntil:0};
+ const limits=readLoginLimits(),item=limits[key];
+ if(!item||typeof item!=='object')return {count:0,lockedUntil:0};
+ const now=Date.now(),lockedUntil=Number(item.lockedUntil)||0,windowStartedAt=Number(item.windowStartedAt)||0;
+ if((lockedUntil&&lockedUntil<=now)||(!lockedUntil&&(!windowStartedAt||now-windowStartedAt>=LOGIN_WINDOW_MS))){
+  delete limits[key];
+  try{localStorage.setItem(LOGIN_LIMIT_KEY,JSON.stringify(limits))}catch(e){}
+  return {count:0,lockedUntil:0};
+ }
+ return {count:Math.max(0,Number(item.count)||0),lockedUntil};
+}
+function recordLoginFailure(login){
+ const key=String(login??'').trim().toLocaleLowerCase('ru');
+ const now=Date.now(),limits=readLoginLimits(),state=getLoginAttemptState(login);
+ const windowStartedAt=state.count?Number(limits[key]?.windowStartedAt)||now:now;
+ const count=state.count+1,lockedUntil=count>=LOGIN_MAX_ATTEMPTS?now+LOGIN_WINDOW_MS:0;
+ limits[key]={count,windowStartedAt,lockedUntil};
+ try{localStorage.setItem(LOGIN_LIMIT_KEY,JSON.stringify(limits))}catch(e){}
+ return {count,lockedUntil};
+}
+function clearLoginFailures(login){
+ const key=String(login??'').trim().toLocaleLowerCase('ru');
+ if(!key)return;
+ const limits=readLoginLimits();
+ delete limits[key];
+ try{localStorage.setItem(LOGIN_LIMIT_KEY,JSON.stringify(limits))}catch(e){}
+}
+function loginLockText(lockedUntil){
+ const minutes=Math.max(1,Math.ceil((lockedUntil-Date.now())/60000));
+ return 'Слишком много неверных попыток. Вход для этого логина временно заблокирован. Повторите через '+minutes+' мин.';
+}
 function currentUser(){return db.users.find(u=>u.id===db.current)||null}
 function isStaff(){return ['owner','admin','mod'].includes(currentUser()?.role)}
 function canCreateTopics(){return ['owner','admin','mod'].includes(currentUser()?.role)}
@@ -225,14 +267,37 @@ function members(){
 }
 function login(){
  let mode='in';
- shell('<section class="content"><div class="panel auth-card"><div class="eyebrow">РАДЫ ВАС ВИДЕТЬ</div><h1 class="page-title">Ваш аккаунт</h1><p class="page-lead">Войдите, чтобы участвовать в обсуждениях, или создайте новый аккаунт.</p><div class="auth-tabs"><button type="button" id="loginTab" class="primary">Вход</button><button type="button" id="registerTab">Регистрация</button></div><form class="form" id="authForm"><label class="label">Логин<input class="field" name="login" required minlength="3" maxlength="24" autocomplete="username" placeholder="Ваш логин"></label><label class="label">Пароль<input class="field" type="password" name="password" required minlength="4" autocomplete="current-password" placeholder="Ваш пароль"></label><button class="primary" id="authSubmit">Войти</button><div id="authError" class="danger" role="alert"></div></form><div class="notice warning">Демонстрационная версия: аккаунты и пароли хранятся в памяти браузера и не защищены сервером. Не используйте здесь пароль от других сайтов.</div></div></section>');
+ shell('<section class="content"><div class="panel auth-card"><div class="eyebrow">РАДЫ ВАС ВИДЕТЬ</div><h1 class="page-title">Ваш аккаунт</h1><p class="page-lead">Войдите, чтобы участвовать в обсуждениях, или создайте новый аккаунт.</p><div class="auth-tabs"><button type="button" id="loginTab" class="primary">Вход</button><button type="button" id="registerTab">Регистрация</button></div><form class="form" id="authForm"><label class="label">Логин<input class="field" name="login" required minlength="3" maxlength="24" autocomplete="username" placeholder="Ваш логин"></label><label class="label">Пароль<input class="field" type="password" name="password" required minlength="4" autocomplete="current-password" placeholder="Ваш пароль"></label><button class="primary" id="authSubmit">Войти</button><div id="authError" class="danger" role="alert" aria-live="polite"></div></form><div class="notice warning">Демонстрационная версия: аккаунты и пароли хранятся в памяти браузера и не защищены сервером. Не используйте здесь пароль от других сайтов.</div></div></section>');
  const setMode=m=>{mode=m;$('#loginTab').classList.toggle('primary',m==='in');$('#registerTab').classList.toggle('primary',m==='up');$('#authSubmit').textContent=m==='in'?'Войти':'Создать аккаунт';$('#authError').textContent=''};
- $('#loginTab').addEventListener('click',()=>setMode('in'));$('#registerTab').addEventListener('click',()=>setMode('up'));
+ const showExistingLock=()=>{
+  if(mode!=='in')return;
+  const login=$('#authForm').elements.login.value.trim();
+  if(!login){$('#authError').textContent='';return}
+  const state=getLoginAttemptState(login);
+  $('#authError').textContent=state.lockedUntil>Date.now()?loginLockText(state.lockedUntil):'';
+ };
+ $('#loginTab').addEventListener('click',()=>{setMode('in');showExistingLock()});
+ $('#registerTab').addEventListener('click',()=>setMode('up'));
+ $('#authForm').elements.login.addEventListener('input',showExistingLock);
  $('#authForm').addEventListener('submit',e=>{
-  e.preventDefault();const f=e.currentTarget,login=f.elements.login.value.trim(),password=f.elements.password.value;
+  e.preventDefault();
+  const f=e.currentTarget,login=f.elements.login.value.trim(),password=f.elements.password.value;
   let account=db.users.find(u=>u.login.toLocaleLowerCase('ru')===login.toLocaleLowerCase('ru'));
-  if(mode==='in'){if(!account||account.password!==password){$('#authError').textContent='Не удалось войти. Проверьте логин и пароль.';return}}
-  else{if(account){$('#authError').textContent='Этот логин уже занят. Выберите другой.';return}account={id:'user-'+Date.now(),login,password,role:'user',joined:Date.now()};db.users.push(account)}
+  if(mode==='in'){
+   const state=getLoginAttemptState(login);
+   if(state.lockedUntil>Date.now()){$('#authError').textContent=loginLockText(state.lockedUntil);return}
+   if(!account||account.password!==password){
+    const failure=recordLoginFailure(login);
+    if(failure.lockedUntil>Date.now())$('#authError').textContent=loginLockText(failure.lockedUntil);
+    else $('#authError').textContent='Не удалось войти. Проверьте логин и пароль. Осталось попыток: '+(LOGIN_MAX_ATTEMPTS-failure.count)+' из '+LOGIN_MAX_ATTEMPTS+'.';
+    return;
+   }
+   clearLoginFailures(login);
+  }else{
+   if(account){$('#authError').textContent='Этот логин уже занят. Выберите другой.';return}
+   account={id:'user-'+Date.now(),login,password,role:'user',joined:Date.now()};
+   db.users.push(account);
+  }
   db.current=account.id;save();location.href='index.html';
  });
 }
