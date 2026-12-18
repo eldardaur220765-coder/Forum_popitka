@@ -3,7 +3,15 @@
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='bd_forum_v1';
-const ROLE_NAMES={owner:'Основатель',admin:'Администратор',mod:'Модератор',user:'Участник'};
+const ROLE_DEFINITIONS=[
+ ['owner','Основатель'],['proprietor','Владелец'],['deputy_founder','Зам.Основателя'],
+ ['chief_admin','Г.А'],['deputy_chief_admin','ЗГА'],['curator','Куратор'],
+ ['senior_admin','Ст.Администратор'],['admin','Администратор'],['junior_admin','Мл.Администратор'],
+ ['senior_moderator','Ст.Модератор'],['moderator','Модератор'],['junior_moderator','Мл.Модератор'],
+ ['senior_supervisor','Старший Следящий'],['supervisor','Следящий'],['junior_supervisor','Мл.Следящий'],['user','Участник']
+];
+const ROLE_NAMES=Object.fromEntries(ROLE_DEFINITIONS);
+const ROLE_LEVEL=Object.fromEntries(ROLE_DEFINITIONS.map(([role],i)=>[role,ROLE_DEFINITIONS.length-i-1]));
 const ICON_PATHS={
  pin:'<path d="M12 17v5"/><path d="M5 4.5 19.5 19"/><path d="m8 3 13 13-4 4L4 7z"/>',
  lock:'<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' ,
@@ -29,9 +37,10 @@ function loadDB(){
   const saved=JSON.parse(localStorage.getItem(KEY));
   if(saved&&Array.isArray(saved.users)&&Array.isArray(saved.topics)){
    if(!Array.isArray(saved.categories))saved.categories=[];
-   saved.topics.forEach(t=>{if(!Array.isArray(t.replies))t.replies=[];if(typeof t.locked!=='boolean')t.locked=false;if(!['global','user','mod','admin','owner'].includes(t.replyMinRole))t.replyMinRole='global'});
-   saved.users.forEach(u=>{if(u.role==='vip')u.role='user'});
-   if(!['user','mod','admin','owner'].includes(saved.replyMinRole))saved.replyMinRole='user';
+   saved.topics.forEach(t=>{if(!Array.isArray(t.replies))t.replies=[];if(typeof t.locked!=='boolean')t.locked=false;if(t.replyMinRole==='mod')t.replyMinRole='moderator';if(!['global',...ROLE_DEFINITIONS.map(r=>r[0])].includes(t.replyMinRole))t.replyMinRole='global'});
+   saved.users.forEach(u=>{if(u.role==='vip')u.role='user';if(u.role==='mod')u.role='moderator';if(!ROLE_NAMES[u.role])u.role='user'});
+   if(saved.replyMinRole==='mod')saved.replyMinRole='moderator';
+   if(!ROLE_NAMES[saved.replyMinRole])saved.replyMinRole='user';
    return saved;
   }
  }catch(e){}
@@ -83,16 +92,17 @@ function loginLockText(lockedUntil){
  return 'Слишком много неверных попыток. Вход для этого логина временно заблокирован. Повторите через '+minutes+' мин.';
 }
 function currentUser(){return db.users.find(u=>u.id===db.current)||null}
-function isStaff(){return ['owner','admin','mod'].includes(currentUser()?.role)}
-function canCreateTopics(){return ['owner','admin','mod'].includes(currentUser()?.role)}
-function canDeleteTopic(){return ['owner','admin'].includes(currentUser()?.role)}
+function roleAtLeast(role,minimum){return (ROLE_LEVEL[role]??-1)>=(ROLE_LEVEL[minimum]??99)}
+function isStaff(){return roleAtLeast(currentUser()?.role,'moderator')}
+function canCreateTopics(){return roleAtLeast(currentUser()?.role,'moderator')}
+function canDeleteTopic(){return roleAtLeast(currentUser()?.role,'admin')}
 function canDeleteSection(){return currentUser()?.role==='owner'}
-function canManageTopicLock(){return ['owner','admin'].includes(currentUser()?.role)}
-const ROLE_LEVEL={user:0,mod:1,admin:2,owner:3};
+function canManageTopicLock(){return roleAtLeast(currentUser()?.role,'admin')}
 function effectiveReplyRole(topic){return ['user','mod','admin','owner'].includes(topic?.replyMinRole)?topic.replyMinRole:(db.replyMinRole||'user')}
 function canReply(topic){const u=currentUser();return !!u&&(ROLE_LEVEL[u.role]??-1)>=(ROLE_LEVEL[effectiveReplyRole(topic)]??0)}
 function replyRoleName(role){return ROLE_NAMES[role]||'Участник'}
-function replyRuleOptions(value){return [['global','Общие настройки форума'],['user','Участник и выше'],['mod','Модератор и выше'],['admin','Администратор и выше'],['owner','Только основатель']].map(([role,label])=>'<option value="'+role+'" '+(value===role?'selected':'')+'>'+label+'</option>').join('')}
+function roleSelectOptions(value,includeFounder=true){return ROLE_DEFINITIONS.filter(([role])=>includeFounder||role!=='owner').map(([role,label])=>'<option value="'+role+'" '+(value===role?'selected':'')+'>'+label+'</option>').join('')}
+function replyRuleOptions(value){return '<option value="global" '+(value==='global'?'selected':'')+'>Общие настройки форума</option>'+roleSelectOptions(value,true)}
 function replyRuleDescription(topic){const role=effectiveReplyRole(topic);return topic.replyMinRole==='global'?'Используется общее правило: '+replyRoleName(role)+' и выше.':'Для этой темы: '+replyRoleName(role)+' и выше.'}
 function toggleTopicLock(topic){
  if(!topic||!canManageTopicLock())return false;
@@ -163,8 +173,9 @@ function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
  const items=[['index.html','Разделы']];
  items.push(['members.html','Участники']);
+ if(u)items.push(['account.html','Мой аккаунт']);
  if(u?.role==='owner')items.push(['owner.html','Панель основателя']);
- else if(['admin','mod'].includes(u?.role))items.push(['admin.html','Администрирование']);
+ else if(isStaff())items.push(['admin.html','Администрирование']);
  const links=items.map(x=>'<a href="'+x[0]+'" class="'+(page===x[0]?'active':'')+'">'+x[1]+'</a>').join('');
  document.body.innerHTML='<header class="top"><div class="wrap nav"><button class="mobile-menu" id="menu" type="button" aria-label="Открыть меню" aria-controls="mainNav" aria-expanded="false">'+svgIcon('menu')+'</button><a class="brand" href="index.html"><span class="logo">МО</span><span class="brand-copy"><strong>МИНИСТЕРСТВО ОБЩЕНИЯ</strong><small>Сообщество людей и идей</small></span></a><nav class="links" id="mainNav" aria-label="Главная навигация">'+links+'</nav><div class="actions">'+(u?'<span class="muted" style="font-size:12px">'+esc(u.login)+'</span><button class="btn" id="logout" type="button">Выйти</button>':'<a class="btn primary" href="login.html">Войти</a>')+'</div></div><div class="nav-backdrop" id="navBackdrop" aria-hidden="true"></div></header><main class="wrap">'+content+'</main><footer class="footer"><div class="wrap footer-inner"><strong>Министерство Общения</strong><span>Пространство для общения, идей и взаимной поддержки.</span></div></footer>';
  $('#logout')?.addEventListener('click',()=>{db.current=null;save();location.href='index.html'});
@@ -261,9 +272,22 @@ function createTopic(){
  });
 }
 function members(){
- const order={owner:0,admin:1,mod:2,user:3};
- const list=db.users.slice().sort((a,b)=>(order[a.role]??9)-(order[b.role]??9)).map(u=>'<article class="topic-row"><div class="userline"><span class="avatar">'+letter(u.login)+'</span><div><b>'+esc(u.login)+'</b><div style="margin-top:6px">'+badge(u.role)+'</div></div></div><span class="topic-meta">С нами с '+date(u.joined)+'</span></article>').join('');
+ const list=db.users.slice().sort((a,b)=>(ROLE_LEVEL[b.role]??-1)-(ROLE_LEVEL[a.role]??-1)).map(u=>'<article class="topic-row"><div class="userline"><span class="avatar">'+letter(u.login)+'</span><div><b>'+esc(u.login)+'</b><div style="margin-top:6px">'+badge(u.role)+'</div></div></div><span class="topic-meta">С нами с '+date(u.joined)+'</span></article>').join('');
  shell('<section class="content"><div class="eyebrow">ЛЮДИ СООБЩЕСТВА</div><h1 class="page-title">Участники</h1><p class="page-lead">Познакомьтесь с людьми, которые участвуют в жизни Министерства Общения.</p><section class="panel topic-list" style="margin-top:22px">'+(list||empty('Список пока пуст','Зарегистрируйтесь, чтобы стать первым участником.'))+'</section></section>');
+}
+function account(){
+ const u=currentUser();
+ if(!u){location.href='login.html';return}
+ const controls=u.role==='owner'?'<div class="notice warning">Аккаунт основателя защищён. Его нельзя удалить через настройки форума.</div>':'<section class="panel reply-settings"><h2>Удалить аккаунт</h2><p class="page-lead">Удаление необратимо. Твои темы и ответы останутся на форуме, но имя автора будет заменено на «Удалённый пользователь».</p><form class="form" id="deleteAccountForm"><label class="label">Подтверди пароль<input class="field" type="password" name="password" required autocomplete="current-password"></label><div id="deleteAccountError" class="danger" role="alert"></div><button class="danger" type="submit">Удалить мой аккаунт</button></form></section>';
+ shell('<section class="content"><div class="eyebrow">НАСТРОЙКИ ПРОФИЛЯ</div><h1 class="page-title">Мой аккаунт</h1><section class="panel"><div class="userline"><span class="avatar">'+letter(u.login)+'</span><div><b>'+esc(u.login)+'</b><div style="margin-top:7px">'+badge(u.role)+'</div></div></div></section>'+controls+'</section>');
+ $('#deleteAccountForm')?.addEventListener('submit',e=>{
+  e.preventDefault();
+  const form=e.currentTarget,error=$('#deleteAccountError');
+  if(form.elements.password.value!==u.password){error.textContent='Неверный пароль. Аккаунт не удалён.';return}
+  if(!confirm('Удалить аккаунт без возможности восстановления? Твои темы и ответы сохранятся анонимно.'))return;
+  db.topics.forEach(t=>{if(t.author===u.login)t.author='Удалённый пользователь';(t.replies||[]).forEach(r=>{if(r.author===u.login)r.author='Удалённый пользователь'})});
+  db.users=db.users.filter(x=>x.id!==u.id);db.current=null;save();location.href='index.html';
+ });
 }
 function login(){
  let mode='in';
@@ -302,14 +326,13 @@ function login(){
  });
 }
 function userRow(u){
- const roles=[['user','Участник'],['mod','Модератор'],['admin','Администратор']];
- return '<tr><td><b>'+esc(u.login)+'</b></td><td>'+badge(u.role)+'</td><td>'+(u.role==='owner'?'<span class="topic-meta">Защищённая роль</span>':'<select class="field" data-user="'+esc(u.id)+'">'+roles.map(r=>'<option value="'+r[0]+'" '+(u.role===r[0]?'selected':'')+'>'+r[1]+'</option>').join('')+'</select>')+'</td></tr>';
+ return '<tr><td><b>'+esc(u.login)+'</b></td><td>'+badge(u.role)+'</td><td>'+(u.role==='owner'?'<span class="topic-meta">Защищённая роль</span>':'<select class="field" data-user="'+esc(u.id)+'">'+roleSelectOptions(u.role,false)+'</select>')+'</td></tr>';
 }
 
 function owner(){
  if(currentUser()?.role!=='owner'){shell('<section class="content"><div class="panel">'+empty('Нет доступа','Эта панель доступна только основателю сообщества.')+'<div style="text-align:center"><a class="btn primary" href="login.html">Войти</a></div></div></section>');return}
  const minRole=db.replyMinRole||'user';
- shell('<section class="content"><div class="eyebrow">УПРАВЛЕНИЕ СООБЩЕСТВОМ</div><h1 class="page-title">Панель основателя</h1><p class="page-lead">Управляйте ролями участников, правами ответов и порядком на форуме.</p><div class="stats"><div class="stat"><span class="stat-icon">'+svgIcon('people')+'</span><div><b>'+db.users.length+'</b><span>Всего аккаунтов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('shield')+'</span><div><b>'+db.users.filter(u=>u.role==='admin').length+'</b><span>Администраторов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('star')+'</span><div><b>'+db.users.filter(u=>u.role==='mod').length+'</b><span>Модераторов</span></div></div></div><section class="panel reply-settings"><h2>Кто может оставлять ответы</h2><p class="page-lead">Выбери минимальную роль. Все роли выше неё тоже смогут отвечать.</p><label class="label" for="replyMinRole">Минимальная роль для ответа</label><select class="field" id="replyMinRole"><option value="user" '+(minRole==='user'?'selected':'')+'>Участник и выше</option><option value="mod" '+(minRole==='mod'?'selected':'')+'>Модератор и выше</option><option value="admin" '+(minRole==='admin'?'selected':'')+'>Администратор и выше</option><option value="owner" '+(minRole==='owner'?'selected':'')+'>Только основатель</option></select><div id="replySettingStatus" class="topic-meta" aria-live="polite">Текущее правило: '+esc(replyRoleName(minRole))+' и выше.</div></section><div class="notice warning">Важно: это статический прототип. Роли и данные хранятся в браузере и не защищены серверной авторизацией.</div><section class="panel"><div class="toolbar"><input class="field" id="memberSearch" placeholder="Найти участника..." style="max-width:360px"></div><div class="table-wrap"><table class="table"><thead><tr><th>Участник</th><th>Текущая роль</th><th>Назначить роль</th></tr></thead><tbody id="userRows">'+db.users.map(userRow).join('')+'</tbody></table></div></section></section>');
+ shell('<section class="content"><div class="eyebrow">УПРАВЛЕНИЕ СООБЩЕСТВОМ</div><h1 class="page-title">Панель основателя</h1><p class="page-lead">Управляйте ролями участников, правами ответов и порядком на форуме.</p><div class="stats"><div class="stat"><span class="stat-icon">'+svgIcon('people')+'</span><div><b>'+db.users.length+'</b><span>Всего аккаунтов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('shield')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_admin')&&u.role!=='owner').length+'</b><span>Администраторов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('star')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_moderator')&&!roleAtLeast(u.role,'junior_admin')).length+'</b><span>Модераторов</span></div></div></div><section class="panel reply-settings"><h2>Кто может оставлять ответы</h2><p class="page-lead">Выбери минимальную роль. Все роли выше неё тоже смогут отвечать.</p><label class="label" for="replyMinRole">Минимальная роль для ответа</label><select class="field" id="replyMinRole">'+roleSelectOptions(minRole,true)+'</select><div id="replySettingStatus" class="topic-meta" aria-live="polite">Текущее правило: '+esc(replyRoleName(minRole))+' и выше.</div></section><div class="notice warning">Важно: это статический прототип. Роли и данные хранятся в браузере и не защищены серверной авторизацией.</div><section class="panel"><div class="toolbar"><input class="field" id="memberSearch" placeholder="Найти участника..." style="max-width:360px"></div><div class="table-wrap"><table class="table"><thead><tr><th>Участник</th><th>Текущая роль</th><th>Назначить роль</th></tr></thead><tbody id="userRows">'+db.users.map(userRow).join('')+'</tbody></table></div></section></section>');
  $('#replyMinRole').addEventListener('change',e=>{
   if(currentUser()?.role!=='owner')return;
   db.replyMinRole=e.target.value;save();
@@ -321,7 +344,7 @@ function owner(){
 }
 
 function admin(){
- if(!isStaff()){shell('<section class="content"><div class="panel">'+empty('Нет доступа','Для просмотра панели нужны права модератора, администратора или основателя.')+'<div style="text-align:center"><a class="btn primary" href="login.html">Войти</a></div></div></section>');return}
+ if(!isStaff()){shell('<section class="content"><div class="panel">'+empty('Нет доступа','Для просмотра панели нужны права модератора и выше.')+'<div style="text-align:center"><a class="btn primary" href="login.html">Войти</a></div></div></section>');return}
  const topics=db.topics.slice().sort((a,b)=>b.created-a.created);
  const rows=topics.length?topics.map(t=>'<article class="topic-row"><div class="topic-main"><div class="topic-copy"><h3 class="topic-title-line"><a href="'+topicUrl(t)+'">'+esc(t.title)+'</a>'+(t.locked?'<span class="locked-mark" title="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</h3><div class="topic-meta">'+categoryBadge(t.category)+' &nbsp; '+esc(t.author)+' · '+date(t.created)+' · '+(t.replies||[]).length+' ответов</div></div></div><div class="moderation-actions">'+(canManageTopicLock()?'<button class="btn" type="button" data-toggle-lock="'+esc(t.id)+'">'+(t.locked?'Разблокировать':'Заблокировать')+'</button>':'')+(canDeleteTopic()?'<button class="danger" type="button" data-delete="'+esc(t.id)+'">Удалить</button>':'')+'</div></article>').join(''):'';
  shell('<section class="content"><div class="eyebrow">КОМАНДА СООБЩЕСТВА</div><h1 class="page-title">Администрирование</h1><p class="page-lead">Основатель и администраторы управляют темами. Модератор может просматривать список, но не удалять и не блокировать темы.</p><section class="panel topic-list" style="margin-top:22px" id="moderationList">'+(rows||empty('Пока нечего модерировать','Новые темы появятся в соответствующих разделах.'))+'</section></section>');
@@ -342,5 +365,5 @@ function admin(){
  });
 }
 const page=location.pathname.split('/').pop()||'index.html';
-if(page==='forum.html')forum();else if(page==='topic.html')topicPage();else if(page==='members.html')members();else if(page==='login.html')login();else if(page==='create-topic.html')createTopic();else if(page==='owner.html')owner();else if(page==='admin.html')admin();else home();
+if(page==='forum.html')forum();else if(page==='topic.html')topicPage();else if(page==='members.html')members();else if(page==='login.html')login();else if(page==='create-topic.html')createTopic();else if(page==='owner.html')owner();else if(page==='admin.html')admin();else if(page==='account.html')account();else home();
 })();
