@@ -49,7 +49,6 @@ function canManageTopicLock(){return ['owner','admin'].includes(currentUser()?.r
 const ROLE_LEVEL={user:0,mod:1,admin:2,owner:3};
 function canReply(){const u=currentUser();return !!u&&(ROLE_LEVEL[u.role]??-1)>=(ROLE_LEVEL[db.replyMinRole||'user']??0)}
 function replyRoleName(role){return ROLE_NAMES[role]||'Участник'}
-function reviewUrl(){return 'forum.html?category=__review__'}
 function toggleTopicLock(topic){
  if(!topic||!canManageTopicLock())return false;
  topic.locked=!topic.locked;
@@ -70,14 +69,12 @@ function badge(role){return '<span class="pill role-'+esc(role)+'">'+esc(ROLE_NA
 function categoryBadge(name){return name?'<span class="pill">'+esc(name)+'</span>':''}
 function sectionUrl(category){return 'forum.html?category='+encodeURIComponent(category.id)}
 
+
 function sectionCards(){
- const cards=db.categories.map(category=>{
+ return db.categories.map(category=>{
   const count=db.topics.filter(topic=>!topic.locked&&topic.category===category.name).length;
   return '<div class="section-item"><a class="card category" href="'+sectionUrl(category)+'"><div class="category-copy"><h3>'+esc(category.name)+'</h3><p>'+esc(category.description||'')+'</p><span class="category-count">'+count+' тем</span></div><span class="category-open">Открыть</span></a>'+(canDeleteSection()?'<button class="danger section-delete" type="button" data-delete-section="'+esc(category.id)+'">Удалить раздел</button>':'')+'</div>';
  }).join('');
- const lockedCount=db.topics.filter(topic=>topic.locked).length;
- const review=lockedCount?'<div class="section-item"><a class="card category review-category" href="'+reviewUrl()+'"><div class="category-copy"><h3>На рассмотрении</h3><p>Заблокированные темы</p><span class="category-count">'+lockedCount+' тем</span></div><span class="category-open">Открыть</span></a></div>':'';
- return cards+review;
 }
 function sectionForm(){
  if(currentUser()?.role!=='owner')return '';
@@ -140,26 +137,28 @@ function home(){
  bindSectionForm(home);
 }
 
+
 function forum(){
  const requested=new URLSearchParams(location.search).get('category')||'';
- const reviewMode=requested==='__review__';
- const selected=reviewMode?null:db.categories.find(category=>category.id===requested||category.name===requested);
- if(!selected&&!reviewMode){
+ const selected=db.categories.find(category=>category.id===requested||category.name===requested);
+ if(!selected){
   const cards=sectionCards();
   shell('<section class="content"><div class="eyebrow">СТРУКТУРА СООБЩЕСТВА</div><h1 class="page-title">Разделы форума</h1><p class="page-lead">Здесь отображаются только разделы, созданные основателем сообщества.</p><section class="grid sections-grid" style="margin-top:24px">'+(cards||empty('Разделов пока нет','Основатель может создать первый раздел на главной странице.'))+'</section>'+sectionForm()+'</section>');
   bindSectionForm(forum);
   return;
  }
- const canCreate=canCreateTopics()&&!reviewMode;
- const topics=db.topics.filter(topic=>reviewMode?topic.locked===true:(!topic.locked&&topic.category===selected.name)).sort((a,b)=>b.created-a.created);
- const createUrl=selected?'create-topic.html?category='+encodeURIComponent(selected.id):'';
- const heading=reviewMode?'На рассмотрении':selected.name;
- const description=reviewMode?'Заблокированные темы. Ответы в них временно отключены.':(selected.description||'');
- shell('<section class="content"><a class="topic-meta section-back" href="forum.html">'+svgIcon('back')+' Все разделы</a><div class="section-head section-title"><div><div class="eyebrow">'+(reviewMode?'СИСТЕМНЫЙ РАЗДЕЛ':'РАЗДЕЛ ФОРУМА')+'</div><h1 class="page-title">'+esc(heading)+'</h1><p class="page-lead">'+esc(description)+'</p></div></div><div class="toolbar section-toolbar"><input class="field" id="search" placeholder="Поиск тем в этом разделе...">'+(canCreate?'<a class="btn primary" href="'+createUrl+'">Создать тему</a>':'')+'</div>'+(!currentUser()?'<div class="notice">Войдите в аккаунт, чтобы участвовать в обсуждениях.</div>':'')+'<section class="panel topic-list" id="topics">'+(topics.length?topics.map(topicCard).join(''):empty(reviewMode?'Нет тем на рассмотрении':'В этом разделе пока нет тем',reviewMode?'Заблокированные темы появятся здесь.':'Темы появятся здесь после публикации участниками.'))+'</section></section>');
+ const canCreate=canCreateTopics();
+ const topics=db.topics.filter(topic=>!topic.locked&&topic.category===selected.name).sort((a,b)=>b.created-a.created);
+ const reviewTopics=db.topics.filter(topic=>topic.locked&&topic.category===selected.name).sort((a,b)=>b.created-a.created);
+ const createUrl='create-topic.html?category='+encodeURIComponent(selected.id);
+ const renderTopics=list=>list.length?list.map(topicCard).join(''):'';
+ shell('<section class="content"><a class="topic-meta section-back" href="forum.html">'+svgIcon('back')+' Все разделы</a><div class="section-head section-title"><div><div class="eyebrow">РАЗДЕЛ ФОРУМА</div><h1 class="page-title">'+esc(selected.name)+'</h1><p class="page-lead">'+esc(selected.description||'')+'</p></div></div><div class="toolbar section-toolbar"><input class="field" id="search" placeholder="Поиск тем в этом разделе...">'+(canCreate?'<a class="btn primary" href="'+createUrl+'">Создать тему</a>':'')+'</div>'+(!currentUser()?'<div class="notice">Войдите в аккаунт, чтобы участвовать в обсуждениях.</div>':'')+'<section class="panel topic-list" id="topics">'+(topics.length?renderTopics(topics):empty('В этом разделе пока нет тем','Темы появятся здесь после публикации участниками.'))+'</section><div class="section-head review-section-head"><div><h2>На рассмотрении</h2><p>Заблокированные темы этого раздела</p></div><span class="pill">'+reviewTopics.length+'</span></div><section class="panel topic-list review-topic-list" id="reviewTopics">'+(reviewTopics.length?renderTopics(reviewTopics):empty('Нет тем на рассмотрении','В этом разделе пока нет заблокированных тем.'))+'</section></section>');
  $('#search').addEventListener('input',e=>{
   const query=e.target.value.trim().toLocaleLowerCase('ru');
-  const filtered=topics.filter(topic=>(String(topic.title)+' '+String(topic.body)+' '+String(topic.author)).toLocaleLowerCase('ru').includes(query));
-  $('#topics').innerHTML=filtered.length?filtered.map(topicCard).join(''):empty('Темы не найдены','Попробуйте изменить поисковый запрос.');
+  const matches=list=>list.filter(topic=>(String(topic.title)+' '+String(topic.body)+' '+String(topic.author)).toLocaleLowerCase('ru').includes(query));
+  const activeMatches=matches(topics),lockedMatches=matches(reviewTopics);
+  $('#topics').innerHTML=activeMatches.length?renderTopics(activeMatches):empty('Темы не найдены','Попробуйте изменить поисковый запрос.');
+  $('#reviewTopics').innerHTML=lockedMatches.length?renderTopics(lockedMatches):empty('Темы не найдены','Попробуйте изменить поисковый запрос.');
  });
 }
 
@@ -168,8 +167,8 @@ function topicPage(){
  if(!topic){shell('<section class="content"><div class="panel">'+empty('Тема не найдена','Возможно, её удалили или ссылка устарела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');return}
  if(!Array.isArray(topic.replies))topic.replies=[];
  const category=db.categories.find(item=>item.name===topic.category);
- const backUrl=topic.locked?reviewUrl():(category?sectionUrl(category):'forum.html');
- const backLabel=topic.locked?'На рассмотрении':(category?category.name:'Все разделы');
+ const backUrl=category?sectionUrl(category):'forum.html';
+ const backLabel=category?category.name:'Все разделы';
  const replies=topic.replies.length?topic.replies.map(reply=>'<article class="reply-card"><div class="userline"><span class="avatar">'+letter(reply.author)+'</span><div><b>'+esc(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p>'+esc(reply.body)+'</p></article>').join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
