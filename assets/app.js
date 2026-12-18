@@ -74,13 +74,18 @@ function topicCard(t){return '<article class="topic-row"><div><h3><a href="'+top
 function empty(title,description){return '<div class="empty-state"><strong>'+esc(title)+'</strong>'+esc(description)+'</div>'}
 function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
- const items=[['index.html','Разделы'],['members.html','Участники']];
+ const items=[['index.html','Разделы']];
+ items.push(['members.html','Участники']);
  if(u?.role==='owner')items.push(['owner.html','Панель основателя']);
  else if(['admin','mod'].includes(u?.role))items.push(['admin.html','Администрирование']);
  const links=items.map(x=>'<a href="'+x[0]+'" class="'+(page===x[0]?'active':'')+'">'+x[1]+'</a>').join('');
- document.body.innerHTML='<header class="top"><div class="wrap nav"><a class="brand" href="index.html"><span class="logo">МО</span><span class="brand-copy"><strong>МИНИСТЕРСТВО ОБЩЕНИЯ</strong><small>Сообщество людей и идей</small></span></a><nav class="links" id="mainNav">'+links+'</nav><div class="actions">'+(u?'<span class="muted" style="font-size:12px">'+esc(u.login)+'</span><button class="btn" id="logout" type="button">Выйти</button>':'<a class="btn primary" href="login.html">Войти</a>')+'<button class="mobile-menu" id="menu" type="button" aria-label="Открыть меню" aria-expanded="false">'+svgIcon('menu')+'</button></div></div></header><main class="wrap">'+content+'</main><footer class="footer"><div class="wrap footer-inner"><strong>Министерство Общения</strong><span>Пространство для общения, идей и взаимной поддержки.</span></div></footer>';
+ document.body.innerHTML='<header class="top"><div class="wrap nav"><button class="mobile-menu" id="menu" type="button" aria-label="Открыть меню" aria-controls="mainNav" aria-expanded="false">'+svgIcon('menu')+'</button><a class="brand" href="index.html"><span class="logo">МО</span><span class="brand-copy"><strong>МИНИСТЕРСТВО ОБЩЕНИЯ</strong><small>Сообщество людей и идей</small></span></a><nav class="links" id="mainNav" aria-label="Главная навигация">'+links+'</nav><div class="actions">'+(u?'<span class="muted" style="font-size:12px">'+esc(u.login)+'</span><button class="btn" id="logout" type="button">Выйти</button>':'<a class="btn primary" href="login.html">Войти</a>')+'</div></div><div class="nav-backdrop" id="navBackdrop" aria-hidden="true"></div></header><main class="wrap">'+content+'</main><footer class="footer"><div class="wrap footer-inner"><strong>Министерство Общения</strong><span>Пространство для общения, идей и взаимной поддержки.</span></div></footer>';
  $('#logout')?.addEventListener('click',()=>{db.current=null;save();location.href='index.html'});
- $('#menu')?.addEventListener('click',()=>{const n=$('#mainNav'),open=n.classList.toggle('show');$('#menu').setAttribute('aria-expanded',String(open));$('#menu').innerHTML=svgIcon(open?'close':'menu')});
+ const menu=$('#menu'),nav=$('#mainNav'),backdrop=$('#navBackdrop');
+ const closeMenu=()=>{nav?.classList.remove('show');backdrop?.classList.remove('show');backdrop?.setAttribute('aria-hidden','true');menu?.setAttribute('aria-expanded','false');if(menu)menu.innerHTML=svgIcon('menu');document.body.classList.remove('menu-open')};
+ menu?.addEventListener('click',()=>{const open=!nav.classList.contains('show');if(open){nav.classList.add('show');backdrop.classList.add('show');backdrop.setAttribute('aria-hidden','false');menu.setAttribute('aria-expanded','true');menu.innerHTML=svgIcon('close');document.body.classList.add('menu-open')}else closeMenu()});
+ backdrop?.addEventListener('click',closeMenu);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
 }
 function home(){
  const visibleTopics=db.topics.filter(topic=>db.categories.some(category=>category.name===topic.category));
