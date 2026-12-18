@@ -48,7 +48,7 @@ function sectionUrl(category){return 'forum.html?category='+encodeURIComponent(c
 function sectionCards(){
  return db.categories.map(category=>{
   const count=db.topics.filter(topic=>topic.category===category.name).length;
-  return '<a class="card category" href="'+sectionUrl(category)+'"><span class="cat-icon">'+svgIcon('folder')+'</span><div class="category-copy"><h3>'+esc(category.name)+'</h3><p>'+esc(category.description||'')+'</p><span class="category-count">'+count+' тем</span></div><span class="category-open">'+svgIcon('arrow')+'</span></a>';
+  return '<a class="card category" href="'+sectionUrl(category)+'"><div class="category-copy"><h3>'+esc(category.name)+'</h3><p>'+esc(category.description||'')+'</p><span class="category-count">'+count+' тем</span></div><span class="category-open">Открыть</span></a>';
  }).join('');
 }
 function sectionForm(){
@@ -70,7 +70,7 @@ function bindSectionForm(render){
 }
 function letter(name){return esc(String(name||'?').trim().charAt(0).toUpperCase()||'?')}
 function topicUrl(t){return 'topic.html?id='+encodeURIComponent(t.id)}
-function topicCard(t){return '<article class="topic-row"><div class="topic-main"><span class="topic-icon">'+svgIcon('chat')+'</span><div class="topic-copy"><h3><a href="'+topicUrl(t)+'">'+esc(t.title)+'</a></h3><div class="topic-meta">'+categoryBadge(t.category)+' &nbsp; '+esc(t.author)+' · '+date(t.created)+' · '+(t.replies||[]).length+' ответов</div></div></div><a class="topic-open" href="'+topicUrl(t)+'">Открыть '+svgIcon('arrow')+'</a></article>'}
+function topicCard(t){return '<article class="topic-row"><div class="topic-main"><div class="topic-copy"><h3><a href="'+topicUrl(t)+'">'+esc(t.title)+'</a></h3><div class="topic-meta">'+categoryBadge(t.category)+' &nbsp; '+esc(t.author)+' · '+date(t.created)+' · '+(t.replies||[]).length+' ответов</div></div></div><a class="topic-open" href="'+topicUrl(t)+'">Открыть</a></article>'}
 function empty(title,description){return '<div class="empty-state"><strong>'+esc(title)+'</strong>'+esc(description)+'</div>'}
 function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
@@ -131,7 +131,7 @@ function createTopic(){
   shell('<section class="content"><div class="panel">'+empty('Сначала выберите раздел','Создать тему можно только внутри уже существующего раздела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');
   return;
  }
- shell('<section class="content"><a class="topic-meta section-back" href="'+sectionUrl(selected)+'">'+svgIcon('back')+' '+esc(selected.name)+'</a><div class="panel" style="max-width:720px;margin-top:15px"><div class="eyebrow">НОВАЯ ПУБЛИКАЦИЯ</div><h1 class="page-title">Создать тему</h1><p class="page-lead">Тема будет опубликована только в выбранном разделе.</p><div class="selected-category"><span class="cat-icon">'+svgIcon('folder')+'</span><div><span class="selected-label">Раздел публикации</span><strong>'+esc(selected.name)+'</strong></div></div><form class="form" id="topicForm" style="margin-top:23px"><label class="label">Заголовок<input class="field" name="title" maxlength="120" placeholder="Кратко обозначьте тему" required></label><label class="label">Текст сообщения<textarea class="field" name="body" maxlength="10000" placeholder="Напишите подробнее..." required></textarea></label><button class="primary">Опубликовать в разделе</button></form></div></section>');
+ shell('<section class="content"><a class="topic-meta section-back" href="'+sectionUrl(selected)+'">'+svgIcon('back')+' '+esc(selected.name)+'</a><div class="panel" style="max-width:720px;margin-top:15px"><div class="eyebrow">НОВАЯ ПУБЛИКАЦИЯ</div><h1 class="page-title">Создать тему</h1><p class="page-lead">Тема будет опубликована только в выбранном разделе.</p><div class="selected-category"><div><span class="selected-label">Раздел публикации</span><strong>'+esc(selected.name)+'</strong></div></div><form class="form" id="topicForm" style="margin-top:23px"><label class="label">Заголовок<input class="field" name="title" maxlength="120" placeholder="Кратко обозначьте тему" required></label><label class="label">Текст сообщения<textarea class="field" name="body" maxlength="10000" placeholder="Напишите подробнее..." required></textarea></label><button class="primary">Опубликовать в разделе</button></form></div></section>');
  $('#topicForm').addEventListener('submit',e=>{
   e.preventDefault();
   if(!currentUser()){location.replace('login.html');return}
