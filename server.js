@@ -51,6 +51,12 @@ async function initDatabase() {
       window_started_at TIMESTAMPTZ NOT NULL,
       locked_until TIMESTAMPTZ
     );
+    CREATE TABLE IF NOT EXISTS ip_login_attempts (
+      ip_hash TEXT PRIMARY KEY,
+      attempt_count INTEGER NOT NULL,
+      window_started_at TIMESTAMPTZ NOT NULL,
+      locked_until TIMESTAMPTZ
+    );
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
@@ -94,7 +100,33 @@ function validLogin(value) {
   return /^[\p{L}\p{N}_-]{3,24}$/u.test(String(value || '').trim());
 }
 function validPassword(value) {
-  return typeof value === 'string' && value.length >= 10 && value.length <= 128;
+  if (typeof value !== 'string') return false;
+  const length = [...value].length;
+  return length >= 10 && length <= 128;
+}
+
+const PASSWORD_HASH_PREFIX = 'bcrypt-sha256-v1$';
+function passwordMaterial(value) {
+  return crypto.createHash('sha256')
+    .update('forum-popitka-password-v1\\0', 'utf8')
+    .update(value, 'utf8')
+    .digest('hex');
+}
+async function hashPassword(value) {
+  const hash = await bcrypt.hash(passwordMaterial(value), 12);
+  return PASSWORD_HASH_PREFIX + hash;
+}
+async function verifyPassword(value, storedHash) {
+  if (typeof storedHash === 'string' && storedHash.startsWith(PASSWORD_HASH_PREFIX)) {
+    return bcrypt.compare(passwordMaterial(value), storedHash.slice(PASSWORD_HASH_PREFIX.length));
+  }
+  // Existing accounts use legacy bcrypt hashes; keep them verifiable during migration.
+  return bcrypt.compare(value, storedHash);
+}
+function clientIpHash(req) {
+  let ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().toLowerCase();
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  return crypto.createHash('sha256').update(ip, 'utf8').digest('hex');
 }
 function roleAtLeast(actual, required) {
   return (ROLE_LEVEL[actual] ?? -1) >= (ROLE_LEVEL[required] ?? 99);
@@ -198,7 +230,7 @@ app.post('/api/setup/owner', asyncRoute(async (req, res) => {
       return res.status(409).json({ error: 'Этот логин уже занят.' });
     }
     const id = crypto.randomUUID();
-    const hash = await bcrypt.hash(password, 12);
+    const hash = await hashPassword(password);
     const inserted = await client.query(
       "INSERT INTO users(id,login,login_normalized,password_hash,role) VALUES($1,$2,$3,$4,'owner') RETURNING id,login,role,created_at",
       [id, login, normalized, hash]
@@ -222,7 +254,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   const owner = await pool.query("SELECT id FROM users WHERE role='owner' LIMIT 1");
   if (!owner.rowCount) return res.status(403).json({ error: 'Сначала основатель должен завершить первоначальную настройку форума.' });
   const id = crypto.randomUUID();
-  const hash = await bcrypt.hash(password, 12);
+  const hash = await hashPassword(password);
   try {
     const result = await pool.query(
       "INSERT INTO users(id,login,login_normalized,password_hash,role) VALUES($1,$2,$3,$4,'user') RETURNING id,login,role,created_at",
@@ -240,53 +272,76 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const login = String(req.body?.login || '').trim();
   const password = String(req.body?.password || '');
   const key = normalizeLogin(login);
+  const ipHash = clientIpHash(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [key]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['login-ip:' + ipHash]);
     const attemptResult = await client.query(
-      'SELECT attempt_count,window_started_at,locked_until FROM login_attempts WHERE login_normalized=$1 FOR UPDATE',
-      [key]
+      'SELECT attempt_count,window_started_at,locked_until FROM ip_login_attempts WHERE ip_hash=$1 FOR UPDATE',
+      [ipHash]
     );
     let attempt = attemptResult.rows[0] || null;
     const now = new Date();
-    if (attempt?.locked_until && new Date(attempt.locked_until) > now) {
-      const minutes = Math.max(1, Math.ceil((new Date(attempt.locked_until).getTime() - now.getTime()) / 60000));
-      await client.query('ROLLBACK');
-      return res.status(429).json({ error: 'Слишком много неверных попыток. Повторите через ' + minutes + ' мин.' });
-    }
-    if (attempt && new Date(attempt.window_started_at).getTime() + 15 * 60 * 1000 <= now.getTime()) {
-      await client.query('DELETE FROM login_attempts WHERE login_normalized=$1', [key]);
+
+    if (attempt?.locked_until) {
+      const lockedUntil = new Date(attempt.locked_until);
+      if (lockedUntil > now) {
+        const seconds = Math.max(1, Math.ceil((lockedUntil.getTime() - now.getTime()) / 1000));
+        const minutes = Math.max(1, Math.ceil(seconds / 60));
+        await client.query('ROLLBACK');
+        res.set('Retry-After', String(seconds));
+        return res.status(429).json({
+          error: 'Этот IP-адрес временно заблокирован из-за трёх неверных попыток. Повторите через ' + minutes + ' мин.'
+        });
+      }
+      await client.query('DELETE FROM ip_login_attempts WHERE ip_hash=$1', [ipHash]);
+      attempt = null;
+    } else if (attempt && new Date(attempt.window_started_at).getTime() + 15 * 60 * 1000 <= now.getTime()) {
+      await client.query('DELETE FROM ip_login_attempts WHERE ip_hash=$1', [ipHash]);
       attempt = null;
     }
+
     const result = await client.query(
       'SELECT id,login,role,created_at,password_hash FROM users WHERE login_normalized=$1',
       [key]
     );
     const row = result.rows[0];
-    const hash = row ? row.password_hash : await dummyPasswordHash;
-    const matches = await bcrypt.compare(password, hash);
+    const storedHash = row ? row.password_hash : await dummyPasswordHash;
+    const matches = row
+      ? await verifyPassword(password, storedHash)
+      : await bcrypt.compare(password, storedHash);
+
     if (!matches) {
       const count = (attempt?.attempt_count || 0) + 1;
       const windowStartedAt = attempt?.window_started_at || now;
       const lockedUntil = count >= 3 ? new Date(now.getTime() + 15 * 60 * 1000) : null;
       await client.query(
-        `INSERT INTO login_attempts(login_normalized,attempt_count,window_started_at,locked_until)
+        `INSERT INTO ip_login_attempts(ip_hash,attempt_count,window_started_at,locked_until)
          VALUES($1,$2,$3,$4)
-         ON CONFLICT(login_normalized) DO UPDATE SET
+         ON CONFLICT(ip_hash) DO UPDATE SET
            attempt_count=EXCLUDED.attempt_count,
            window_started_at=EXCLUDED.window_started_at,
            locked_until=EXCLUDED.locked_until`,
-        [key, count, windowStartedAt, lockedUntil]
+        [ipHash, count, windowStartedAt, lockedUntil]
       );
       await client.query('COMMIT');
+      if (lockedUntil) {
+        res.set('Retry-After', '900');
+        return res.status(429).json({
+          error: 'Три неверные попытки. Этот IP-адрес заблокирован на 15 минут.'
+        });
+      }
       return res.status(401).json({
-        error: lockedUntil
-          ? 'Слишком много неверных попыток. Вход для этого логина заблокирован на 15 минут.'
-          : 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
+        error: 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
       });
     }
-    await client.query('DELETE FROM login_attempts WHERE login_normalized=$1', [key]);
+
+    if (!storedHash.startsWith(PASSWORD_HASH_PREFIX)) {
+      const upgradedHash = await hashPassword(password);
+      await client.query('UPDATE users SET password_hash=$1 WHERE id=$2', [upgradedHash, row.id]);
+    }
+    await client.query('DELETE FROM ip_login_attempts WHERE ip_hash=$1', [ipHash]);
     await client.query('COMMIT');
     await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
     req.session.userId = row.id;
@@ -298,7 +353,6 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     client.release();
   }
 }));
-
 app.post('/api/auth/logout', requireAuth, asyncRoute(async (req, res) => {
   await new Promise((resolve, reject) => req.session.destroy(error => error ? reject(error) : resolve()));
   res.clearCookie('mo.sid', { httpOnly: true, secure: 'auto', sameSite: 'lax' });
