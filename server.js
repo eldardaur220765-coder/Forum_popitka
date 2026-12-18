@@ -227,6 +227,14 @@ function requireRoles(...roles) {
     next();
   };
 }
+function requireAtLeastRole(role) {
+  return (req, res, next) => {
+    if (!req.user || !roleAtLeast(req.user.role, role)) {
+      return res.status(403).json({ error: 'Недостаточно прав для этого действия.' });
+    }
+    next();
+  };
+}
 function checkSameOrigin(req, res, next) {
   const origin = req.get('origin');
   if (origin) {
@@ -462,6 +470,43 @@ app.post('/api/auth/logout', requireAuth, asyncRoute(async (req, res) => {
   res.clearCookie('mo.sid', { httpOnly: true, secure: 'auto', sameSite: 'lax' });
   res.json({ ok: true });
 }));
+app.post('/api/account/delete', requireAuth, asyncRoute(async (req, res) => {
+  const password = req.body?.password;
+  if (typeof password !== 'string' || password.length === 0) {
+    return res.status(400).json({ error: 'Введите пароль для подтверждения удаления аккаунта.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query('SELECT id,role,password_hash FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+    if (!result.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Аккаунт не найден.' });
+    }
+    const account = result.rows[0];
+    if (account.role === 'owner') {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Аккаунт основателя защищён и не может быть удалён через настройки.' });
+    }
+    if (!await verifyPassword(password, account.password_hash)) {
+      await client.query('ROLLBACK');
+      return res.status(401).json({ error: 'Неверный пароль. Аккаунт не удалён.' });
+    }
+    await client.query("UPDATE topics SET author_name='Удалённый пользователь' WHERE author_id=$1", [account.id]);
+    await client.query("UPDATE replies SET author_name='Удалённый пользователь' WHERE author_id=$1", [account.id]);
+    await client.query("DELETE FROM user_sessions WHERE sess->>'userId'=$1", [account.id]);
+    await client.query('DELETE FROM users WHERE id=$1', [account.id]);
+    await client.query('COMMIT');
+    await new Promise(resolve => req.session.destroy(() => resolve()));
+    res.clearCookie('mo.sid', { httpOnly: true, secure: 'auto', sameSite: 'lax' });
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
 
 app.get('/api/me', asyncRoute(async (req, res) => {
   if (!req.session.userId) return res.json({ user: null });
@@ -474,11 +519,12 @@ app.get('/api/state', asyncRoute(async (req, res) => {
     pool.query('SELECT id,login,role,created_at FROM users ORDER BY created_at ASC'),
     pool.query('SELECT id,name,description,created_at FROM categories ORDER BY created_at ASC'),
     pool.query(`SELECT t.id,t.title,t.body,t.locked,t.reply_min_role,t.created_at,
-      t.category_id,c.name AS category,u.login AS author
-      FROM topics t JOIN categories c ON c.id=t.category_id JOIN users u ON u.id=t.author_id
+      t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
+      FROM topics t JOIN categories c ON c.id=t.category_id LEFT JOIN users u ON u.id=t.author_id
       ORDER BY t.created_at DESC`),
-    pool.query(`SELECT r.id,r.topic_id,r.body,r.created_at,u.login AS author
-      FROM replies r JOIN users u ON u.id=r.author_id ORDER BY r.created_at ASC`),
+    pool.query(`SELECT r.id,r.topic_id,r.body,r.created_at,
+      COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author
+      FROM replies r LEFT JOIN users u ON u.id=r.author_id ORDER BY r.created_at ASC`),
     pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
   ]);
   const replyMap = new Map();
@@ -526,7 +572,7 @@ app.delete('/api/categories/:id', requireAuth, requireRoles('owner'), asyncRoute
   res.json({ ok: true });
 }));
 
-app.post('/api/topics', requireAuth, requireRoles('owner','admin','mod'), asyncRoute(async (req, res) => {
+app.post('/api/topics', requireAuth, requireAtLeastRole('moderator'), asyncRoute(async (req, res) => {
   const title = String(req.body?.title || '').trim();
   const body = String(req.body?.body || '').trim();
   const categoryId = String(req.body?.categoryId || '');
@@ -536,30 +582,30 @@ app.post('/api/topics', requireAuth, requireRoles('owner','admin','mod'), asyncR
   if (!category.rowCount) return res.status(404).json({ error: 'Раздел не найден.' });
   const id = crypto.randomUUID();
   await pool.query(
-    'INSERT INTO topics(id,category_id,author_id,title,body,reply_min_role) VALUES($1,$2,$3,$4,$5,$6)',
-    [id, categoryId, req.user.id, title, body, replyMinRole]
+    'INSERT INTO topics(id,category_id,author_id,author_name,title,body,reply_min_role) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [id, categoryId, req.user.id, req.user.login, title, body, replyMinRole]
   );
   res.status(201).json({ id });
 }));
 
-app.patch('/api/topics/:id', requireAuth, requireRoles('owner','admin','mod'), asyncRoute(async (req, res) => {
+app.patch('/api/topics/:id', requireAuth, requireAtLeastRole('moderator'), asyncRoute(async (req, res) => {
   const topic = await pool.query('SELECT id,locked FROM topics WHERE id=$1', [req.params.id]);
   if (!topic.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
   const updates = req.body || {};
   if (Object.prototype.hasOwnProperty.call(updates, 'locked')) {
-    if (!['owner','admin'].includes(req.user.role)) return res.status(403).json({ error: 'Блокировать темы могут только основатель и администратор.' });
+    if (!roleAtLeast(req.user.role, 'admin')) return res.status(403).json({ error: 'Блокировать темы могут администраторы и роли выше.' });
     if (typeof updates.locked !== 'boolean') return res.status(400).json({ error: 'Некорректное значение блокировки.' });
     await pool.query('UPDATE topics SET locked=$1 WHERE id=$2', [updates.locked, req.params.id]);
   }
   if (Object.prototype.hasOwnProperty.call(updates, 'replyMinRole')) {
-    if (!['owner','admin','mod'].includes(req.user.role)) return res.status(403).json({ error: 'Недостаточно прав.' });
+    if (!roleAtLeast(req.user.role, 'moderator')) return res.status(403).json({ error: 'Недостаточно прав.' });
     if (!VALID_REPLY_ROLES.includes(updates.replyMinRole)) return res.status(400).json({ error: 'Некорректная минимальная роль.' });
     await pool.query('UPDATE topics SET reply_min_role=$1 WHERE id=$2', [updates.replyMinRole, req.params.id]);
   }
   res.json({ ok: true });
 }));
 
-app.delete('/api/topics/:id', requireAuth, requireRoles('owner','admin'), asyncRoute(async (req, res) => {
+app.delete('/api/topics/:id', requireAuth, requireAtLeastRole('admin'), asyncRoute(async (req, res) => {
   const result = await pool.query('DELETE FROM topics WHERE id=$1 RETURNING id', [req.params.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
   res.json({ ok: true });
@@ -580,15 +626,15 @@ app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => 
   const minimum = topic.reply_min_role === 'global' ? topic.global_role : topic.reply_min_role;
   if (!roleAtLeast(req.user.role, minimum)) return res.status(403).json({ error: 'Недостаточно прав для ответа в этой теме.' });
   await pool.query(
-    'INSERT INTO replies(id,topic_id,author_id,body) VALUES($1,$2,$3,$4)',
-    [crypto.randomUUID(), req.params.id, req.user.id, body]
+    'INSERT INTO replies(id,topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4,$5)',
+    [crypto.randomUUID(), req.params.id, req.user.id, req.user.login, body]
   );
   res.status(201).json({ ok: true });
 }));
 
 app.patch('/api/settings/reply-min-role', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
   const role = req.body?.role;
-  if (!['user','mod','admin','owner'].includes(role)) return res.status(400).json({ error: 'Некорректная роль.' });
+  if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: 'Некорректная роль.' });
   await pool.query(
     "INSERT INTO forum_settings(key,value) VALUES('replyMinRole',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
     [role]
@@ -598,7 +644,7 @@ app.patch('/api/settings/reply-min-role', requireAuth, requireRoles('owner'), as
 
 app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
   const role = req.body?.role;
-  if (!['user','mod','admin'].includes(role)) return res.status(400).json({ error: 'Основатель не может назначить роль основателя через эту форму.' });
+  if (!VALID_ASSIGNABLE_ROLES.includes(role)) return res.status(400).json({ error: 'Некорректная роль. Роль основателя защищена.' });
   const result = await pool.query(
     "UPDATE users SET role=$1 WHERE id=$2 AND role<>'owner' RETURNING id,login,role,created_at",
     [role, req.params.id]
@@ -609,7 +655,7 @@ app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-маршрут не найден.' }));
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { dotfiles: 'deny', maxAge: '1h' }));
-app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html', '/login.html', '/members.html', '/admin.html', '/owner.html'], (req, res) => {
+app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html', '/login.html', '/members.html', '/admin.html', '/owner.html', '/account.html'], (req, res) => {
   const file = req.path === '/' ? 'index.html' : req.path.slice(1);
   res.sendFile(path.join(__dirname, file));
 });
