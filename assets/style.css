@@ -414,3 +414,13 @@ select.field{color-scheme:dark}
  .stat-icon{display:grid!important;place-items:center!important}
  .stat-icon svg{width:21px!important;height:21px!important;min-width:21px;min-height:21px}
 }
+
+
+/* Keep the footer at the bottom on short mobile and desktop pages */
+html,body{min-height:100%;min-height:100dvh}
+body{display:flex;flex-direction:column}
+body>main.wrap{flex:1 0 auto;width:min(1120px,100%)}
+body>.footer{margin-top:auto;flex:0 0 auto}
+@media(max-width:680px){
+ body>.footer{margin-top:auto;padding-top:18px;padding-bottom:18px}
+}
