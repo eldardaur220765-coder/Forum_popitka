@@ -33,7 +33,7 @@ const pool = new Pool({
 const ROLE_LEVEL = { user: 0, mod: 1, admin: 2, owner: 3 };
 const VALID_ROLES = ['user', 'mod', 'admin', 'owner'];
 const VALID_REPLY_ROLES = ['global', 'user', 'mod', 'admin', 'owner'];
-const loginFailures = new Map();
+const dummyPasswordHash = bcrypt.hash('invalid-login-dummy-secret', 12);
 
 async function initDatabase() {
   await pool.query(`
@@ -44,6 +44,12 @@ async function initDatabase() {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','mod','admin','owner')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      login_normalized TEXT PRIMARY KEY,
+      attempt_count INTEGER NOT NULL,
+      window_started_at TIMESTAMPTZ NOT NULL,
+      locked_until TIMESTAMPTZ
     );
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
@@ -234,35 +240,63 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const login = String(req.body?.login || '').trim();
   const password = String(req.body?.password || '');
   const key = normalizeLogin(login);
-  const now = Date.now();
-  const previous = loginFailures.get(key);
-  if (previous?.lockedUntil > now) {
-    const minutes = Math.max(1, Math.ceil((previous.lockedUntil - now) / 60000));
-    return res.status(429).json({ error: 'Слишком много неверных попыток. Повторите через ' + minutes + ' мин.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [key]);
+    const attemptResult = await client.query(
+      'SELECT attempt_count,window_started_at,locked_until FROM login_attempts WHERE login_normalized=$1 FOR UPDATE',
+      [key]
+    );
+    let attempt = attemptResult.rows[0] || null;
+    const now = new Date();
+    if (attempt?.locked_until && new Date(attempt.locked_until) > now) {
+      const minutes = Math.max(1, Math.ceil((new Date(attempt.locked_until).getTime() - now.getTime()) / 60000));
+      await client.query('ROLLBACK');
+      return res.status(429).json({ error: 'Слишком много неверных попыток. Повторите через ' + minutes + ' мин.' });
+    }
+    if (attempt && new Date(attempt.window_started_at).getTime() + 15 * 60 * 1000 <= now.getTime()) {
+      await client.query('DELETE FROM login_attempts WHERE login_normalized=$1', [key]);
+      attempt = null;
+    }
+    const result = await client.query(
+      'SELECT id,login,role,created_at,password_hash FROM users WHERE login_normalized=$1',
+      [key]
+    );
+    const row = result.rows[0];
+    const hash = row ? row.password_hash : await dummyPasswordHash;
+    const matches = await bcrypt.compare(password, hash);
+    if (!matches) {
+      const count = (attempt?.attempt_count || 0) + 1;
+      const windowStartedAt = attempt?.window_started_at || now;
+      const lockedUntil = count >= 3 ? new Date(now.getTime() + 15 * 60 * 1000) : null;
+      await client.query(
+        `INSERT INTO login_attempts(login_normalized,attempt_count,window_started_at,locked_until)
+         VALUES($1,$2,$3,$4)
+         ON CONFLICT(login_normalized) DO UPDATE SET
+           attempt_count=EXCLUDED.attempt_count,
+           window_started_at=EXCLUDED.window_started_at,
+           locked_until=EXCLUDED.locked_until`,
+        [key, count, windowStartedAt, lockedUntil]
+      );
+      await client.query('COMMIT');
+      return res.status(401).json({
+        error: lockedUntil
+          ? 'Слишком много неверных попыток. Вход для этого логина заблокирован на 15 минут.'
+          : 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
+      });
+    }
+    await client.query('DELETE FROM login_attempts WHERE login_normalized=$1', [key]);
+    await client.query('COMMIT');
+    await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
+    req.session.userId = row.id;
+    res.json({ user: publicUser(row) });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-  if (previous && previous.windowStartedAt + 15 * 60 * 1000 <= now) loginFailures.delete(key);
-  const result = await pool.query(
-    'SELECT id,login,role,created_at,password_hash FROM users WHERE login_normalized=$1',
-    [key]
-  );
-  const row = result.rows[0];
-  const matches = row ? await bcrypt.compare(password, row.password_hash) : false;
-  if (!matches) {
-    const state = loginFailures.get(key);
-    const count = (state?.count || 0) + 1;
-    const windowStartedAt = state?.windowStartedAt || now;
-    const lockedUntil = count >= 3 ? now + 15 * 60 * 1000 : 0;
-    loginFailures.set(key, { count, windowStartedAt, lockedUntil });
-    return res.status(401).json({
-      error: lockedUntil
-        ? 'Слишком много неверных попыток. Вход для этого логина заблокирован на 15 минут.'
-        : 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
-    });
-  }
-  loginFailures.delete(key);
-  await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
-  req.session.userId = row.id;
-  res.json({ user: publicUser(row) });
 }));
 
 app.post('/api/auth/logout', requireAuth, asyncRoute(async (req, res) => {
