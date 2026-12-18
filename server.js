@@ -57,6 +57,12 @@ async function initDatabase() {
       window_started_at TIMESTAMPTZ NOT NULL,
       locked_until TIMESTAMPTZ
     );
+    CREATE TABLE IF NOT EXISTS ip_action_limits (
+      ip_hash TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('account_creation','login')),
+      next_allowed_at TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (ip_hash, action)
+    );
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
@@ -127,6 +133,25 @@ function clientIpHash(req) {
   let ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().toLowerCase();
   if (ip.startsWith('::ffff:')) ip = ip.slice(7);
   return crypto.createHash('sha256').update(ip, 'utf8').digest('hex');
+}
+async function claimIpCooldown(client, ipHash, action, cooldownMs, now = new Date()) {
+  const current = await client.query(
+    'SELECT next_allowed_at FROM ip_action_limits WHERE ip_hash=$1 AND action=$2 FOR UPDATE',
+    [ipHash, action]
+  );
+  if (current.rowCount) {
+    const nextAllowedAt = new Date(current.rows[0].next_allowed_at);
+    if (nextAllowedAt > now) {
+      return Math.max(1, Math.ceil((nextAllowedAt.getTime() - now.getTime()) / 1000));
+    }
+  }
+  await client.query(
+    `INSERT INTO ip_action_limits(ip_hash,action,next_allowed_at)
+     VALUES($1,$2,$3)
+     ON CONFLICT(ip_hash,action) DO UPDATE SET next_allowed_at=EXCLUDED.next_allowed_at`,
+    [ipHash, action, new Date(now.getTime() + cooldownMs)]
+  );
+  return 0;
 }
 function roleAtLeast(actual, required) {
   return (ROLE_LEVEL[actual] ?? -1) >= (ROLE_LEVEL[required] ?? 99);
@@ -229,6 +254,16 @@ app.post('/api/setup/owner', asyncRoute(async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Этот логин уже занят.' });
     }
+    const ipHash = clientIpHash(req);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['ip-action:account_creation:' + ipHash]);
+    const retryAfter = await claimIpCooldown(client, ipHash, 'account_creation', 120000);
+    if (retryAfter) {
+      await client.query('ROLLBACK');
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'С одного IP можно создавать аккаунт не чаще одного раза в 2 минуты. Повторите через ' + retryAfter + ' сек.'
+      });
+    }
     const id = crypto.randomUUID();
     const hash = await hashPassword(password);
     const inserted = await client.query(
@@ -253,18 +288,36 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   if (!validPassword(password)) return res.status(400).json({ error: 'Пароль должен содержать от 10 до 128 символов.' });
   const owner = await pool.query("SELECT id FROM users WHERE role='owner' LIMIT 1");
   if (!owner.rowCount) return res.status(403).json({ error: 'Сначала основатель должен завершить первоначальную настройку форума.' });
-  const id = crypto.randomUUID();
-  const hash = await hashPassword(password);
+
+  const ipHash = clientIpHash(req);
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['ip-action:account_creation:' + ipHash]);
+    const retryAfter = await claimIpCooldown(client, ipHash, 'account_creation', 120000);
+    if (retryAfter) {
+      await client.query('ROLLBACK');
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'С одного IP можно создавать аккаунт не чаще одного раза в 2 минуты. Повторите через ' + retryAfter + ' сек.'
+      });
+    }
+
+    const id = crypto.randomUUID();
+    const hash = await hashPassword(password);
+    const result = await client.query(
       "INSERT INTO users(id,login,login_normalized,password_hash,role) VALUES($1,$2,$3,$4,'user') RETURNING id,login,role,created_at",
       [id, login, normalizeLogin(login), hash]
     );
+    await client.query('COMMIT');
     req.session.userId = id;
     res.status(201).json({ user: publicUser(result.rows[0]) });
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') return res.status(409).json({ error: 'Этот логин уже занят.' });
     throw error;
+  } finally {
+    client.release();
   }
 }));
 
@@ -276,7 +329,7 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['login-ip:' + ipHash]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['ip-action:login:' + ipHash]);
     const attemptResult = await client.query(
       'SELECT attempt_count,window_started_at,locked_until FROM ip_login_attempts WHERE ip_hash=$1 FOR UPDATE',
       [ipHash]
@@ -300,6 +353,15 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     } else if (attempt && new Date(attempt.window_started_at).getTime() + 15 * 60 * 1000 <= now.getTime()) {
       await client.query('DELETE FROM ip_login_attempts WHERE ip_hash=$1', [ipHash]);
       attempt = null;
+    }
+
+    const loginRetryAfter = await claimIpCooldown(client, ipHash, 'login', 60000, now);
+    if (loginRetryAfter) {
+      await client.query('ROLLBACK');
+      res.set('Retry-After', String(loginRetryAfter));
+      return res.status(429).json({
+        error: 'С одного IP можно выполнять вход не чаще одного раза в минуту. Повторите через ' + loginRetryAfter + ' сек.'
+      });
     }
 
     const result = await client.query(
