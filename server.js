@@ -107,6 +107,38 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS replies_topic_created_idx ON replies(topic_id, created_at ASC);
     CREATE INDEX IF NOT EXISTS users_role_idx ON users(role);
   `);
+
+  // Migrate existing role values and add author snapshots before any account can be deleted.
+  await pool.query(`
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    UPDATE users SET role='moderator' WHERE role='mod';
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('owner','proprietor','deputy_founder','chief_admin','deputy_chief_admin','curator','senior_admin','admin','junior_admin','senior_moderator','moderator','junior_moderator','senior_supervisor','supervisor','junior_supervisor','user'));
+
+    ALTER TABLE topics DROP CONSTRAINT IF EXISTS topics_reply_min_role_check;
+    UPDATE topics SET reply_min_role='moderator' WHERE reply_min_role='mod';
+    ALTER TABLE topics ADD CONSTRAINT topics_reply_min_role_check CHECK (reply_min_role IN ('global','owner','proprietor','deputy_founder','chief_admin','deputy_chief_admin','curator','senior_admin','admin','junior_admin','senior_moderator','moderator','junior_moderator','senior_supervisor','supervisor','junior_supervisor','user'));
+    UPDATE forum_settings SET value='moderator' WHERE key='replyMinRole' AND value='mod';
+
+    ALTER TABLE topics ADD COLUMN IF NOT EXISTS author_name TEXT;
+    UPDATE topics t SET author_name=u.login FROM users u
+      WHERE t.author_id=u.id AND t.author_name IS NULL;
+    UPDATE topics SET author_name='Удалённый пользователь' WHERE author_name IS NULL;
+    ALTER TABLE topics ALTER COLUMN author_name SET NOT NULL;
+    ALTER TABLE topics ALTER COLUMN author_id DROP NOT NULL;
+    ALTER TABLE topics DROP CONSTRAINT IF EXISTS topics_author_id_fkey;
+    ALTER TABLE topics ADD CONSTRAINT topics_author_id_fkey
+      FOREIGN KEY(author_id) REFERENCES users(id) ON DELETE SET NULL;
+
+    ALTER TABLE replies ADD COLUMN IF NOT EXISTS author_name TEXT;
+    UPDATE replies r SET author_name=u.login FROM users u
+      WHERE r.author_id=u.id AND r.author_name IS NULL;
+    UPDATE replies SET author_name='Удалённый пользователь' WHERE author_name IS NULL;
+    ALTER TABLE replies ALTER COLUMN author_name SET NOT NULL;
+    ALTER TABLE replies ALTER COLUMN author_id DROP NOT NULL;
+    ALTER TABLE replies DROP CONSTRAINT IF EXISTS replies_author_id_fkey;
+    ALTER TABLE replies ADD CONSTRAINT replies_author_id_fkey
+      FOREIGN KEY(author_id) REFERENCES users(id) ON DELETE SET NULL;
+  `);
 }
 
 function normalizeLogin(value) {
