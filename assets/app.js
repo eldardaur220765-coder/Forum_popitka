@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='bd_forum_v1';
-const ROLE_NAMES={owner:'Основатель',admin:'Администратор',mod:'Модератор',vip:'VIP-участник',user:'Участник'};
+const ROLE_NAMES={owner:'Основатель',admin:'Администратор',mod:'Модератор',user:'Участник'};
 const ICON_PATHS={
  pin:'<path d="M12 17v5"/><path d="M5 4.5 19.5 19"/><path d="m8 3 13 13-4 4L4 7z"/>',
  chat:'<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
@@ -29,6 +29,7 @@ function loadDB(){
   if(saved&&Array.isArray(saved.users)&&Array.isArray(saved.topics)){
    if(!Array.isArray(saved.categories))saved.categories=[];
    saved.topics.forEach(t=>{if(!Array.isArray(t.replies))t.replies=[]});
+   saved.users.forEach(u=>{if(u.role==='vip')u.role='user'});
    return saved;
   }
  }catch(e){}
@@ -148,7 +149,7 @@ function createTopic(){
  });
 }
 function members(){
- const order={owner:0,admin:1,mod:2,vip:3,user:4};
+ const order={owner:0,admin:1,mod:2,user:3};
  const list=db.users.slice().sort((a,b)=>(order[a.role]??9)-(order[b.role]??9)).map(u=>'<article class="topic-row"><div class="userline"><span class="avatar">'+letter(u.login)+'</span><div><b>'+esc(u.login)+'</b><div style="margin-top:6px">'+badge(u.role)+'</div></div></div><span class="topic-meta">С нами с '+date(u.joined)+'</span></article>').join('');
  shell('<section class="content"><div class="eyebrow">ЛЮДИ СООБЩЕСТВА</div><h1 class="page-title">Участники</h1><p class="page-lead">Познакомьтесь с людьми, которые участвуют в жизни Министерства Общения.</p><section class="panel topic-list" style="margin-top:22px">'+(list||empty('Список пока пуст','Зарегистрируйтесь, чтобы стать первым участником.'))+'</section></section>');
 }
@@ -166,7 +167,7 @@ function login(){
  });
 }
 function userRow(u){
- const roles=[['user','Участник'],['vip','VIP-участник'],['mod','Модератор'],['admin','Администратор']];
+ const roles=[['user','Участник'],['mod','Модератор'],['admin','Администратор']];
  return '<tr><td><b>'+esc(u.login)+'</b></td><td>'+badge(u.role)+'</td><td>'+(u.role==='owner'?'<span class="topic-meta">Защищённая роль</span>':'<select class="field" data-user="'+esc(u.id)+'">'+roles.map(r=>'<option value="'+r[0]+'" '+(u.role===r[0]?'selected':'')+'>'+r[1]+'</option>').join('')+'</select>')+'</td></tr>';
 }
 function owner(){
