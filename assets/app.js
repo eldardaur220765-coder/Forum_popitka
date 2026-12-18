@@ -127,6 +127,10 @@ function createTopic(){
  const requested=new URLSearchParams(location.search).get('category')||'';
  const selected=db.categories.find(category=>category.id===requested||category.name===requested);
  if(!currentUser()){location.href='login.html';return}
+ if(!canCreateTopics()){
+  shell('<section class="content"><div class="panel">'+empty('Недостаточно прав','Создавать темы могут только основатель, администраторы и модераторы.')+'<div style="text-align:center"><a class="btn" href="'+(selected?sectionUrl(selected):'forum.html')+'">Вернуться</a></div></div></section>');
+  return;
+ }
  if(!selected){
   shell('<section class="content"><div class="panel">'+empty('Сначала выберите раздел','Создать тему можно только внутри уже существующего раздела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');
   return;
@@ -135,6 +139,7 @@ function createTopic(){
  $('#topicForm').addEventListener('submit',e=>{
   e.preventDefault();
   if(!currentUser()){location.replace('login.html');return}
+  if(!canCreateTopics()){location.replace(sectionUrl(selected));return}
   const form=e.currentTarget,title=form.elements.title.value.trim(),body=form.elements.body.value.trim();
   if(!title||!body)return;
   db.topics.push({id:'topic-'+Date.now()+'-'+Math.floor(Math.random()*10000),title,body,category:selected.name,author:currentUser().login,created:Date.now(),replies:[]});
