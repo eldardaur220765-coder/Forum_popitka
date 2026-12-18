@@ -98,7 +98,7 @@ function canCreateTopics(){return roleAtLeast(currentUser()?.role,'moderator')}
 function canDeleteTopic(){return roleAtLeast(currentUser()?.role,'admin')}
 function canDeleteSection(){return currentUser()?.role==='owner'}
 function canManageTopicLock(){return roleAtLeast(currentUser()?.role,'admin')}
-function effectiveReplyRole(topic){return ['user','mod','admin','owner'].includes(topic?.replyMinRole)?topic.replyMinRole:(db.replyMinRole||'user')}
+function effectiveReplyRole(topic){return topic?.replyMinRole&&topic.replyMinRole!=='global'&&ROLE_LEVEL[topic.replyMinRole]!==undefined?topic.replyMinRole:(db.replyMinRole||'user')}
 function canReply(topic){const u=currentUser();return !!u&&(ROLE_LEVEL[u.role]??-1)>=(ROLE_LEVEL[effectiveReplyRole(topic)]??0)}
 function replyRoleName(role){return ROLE_NAMES[role]||'Участник'}
 function roleSelectOptions(value,includeFounder=true){return ROLE_DEFINITIONS.filter(([role])=>includeFounder||role!=='owner').map(([role,label])=>'<option value="'+role+'" '+(value===role?'selected':'')+'>'+label+'</option>').join('')}
@@ -235,7 +235,7 @@ function topicPage(){
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
  else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary">Отправить ответ</button></form>';
  shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+esc(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
- $('#topicReplyMinRole')?.addEventListener('change',e=>{if(!canCreateTopics())return;topic.replyMinRole=['global','user','mod','admin','owner'].includes(e.target.value)?e.target.value:'global';save();location.reload()});
+ $('#topicReplyMinRole')?.addEventListener('change',e=>{if(!canCreateTopics())return;topic.replyMinRole=['global',...ROLE_DEFINITIONS.map(r=>r[0])].includes(e.target.value)?e.target.value:'global';save();location.reload()});
  $('#toggleTopicLock')?.addEventListener('click',()=>{if(!canManageTopicLock())return;if(!toggleTopicLock(topic))return;location.reload()});
  $('#deleteTopic')?.addEventListener('click',()=>{if(!canDeleteTopic())return;if(!confirm('Удалить тему и все ответы?'))return;if(removeTopic(topic.id))location.href=category?sectionUrl(category):'forum.html'});
  $('#replyForm')?.addEventListener('submit',e=>{
