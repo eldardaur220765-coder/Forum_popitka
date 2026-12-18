@@ -39,7 +39,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}cat
 save();
 function currentUser(){return db.users.find(u=>u.id===db.current)||null}
 function isStaff(){return ['owner','admin','mod'].includes(currentUser()?.role)}
-function canCreateTopics(){return !!currentUser()}
+function canCreateTopics(){return isStaff()}
 function date(v){const d=new Date(v);return Number.isNaN(d.getTime())?'дата неизвестна':d.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}
 function dateTime(v){const d=new Date(v);return Number.isNaN(d.getTime())?'':d.toLocaleString('ru-RU')}
 function badge(role){return '<span class="pill role-'+esc(role)+'">'+esc(ROLE_NAMES[role]||'Участник')+'</span>'}
