@@ -1,0 +1,436 @@
+'use strict';
+
+const path = require('node:path');
+const crypto = require('node:crypto');
+const express = require('express');
+const helmet = require('helmet');
+const session = require('express-session');
+const PgSession = require('connect-pg-simple')(session);
+const { Pool } = require('pg');
+const bcrypt = require('bcryptjs');
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const DATABASE_URL = process.env.DATABASE_URL;
+if (!DATABASE_URL) {
+  console.error('DATABASE_URL is required. Link the Railway Postgres service to this service.');
+  process.exit(1);
+}
+
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: '32kb' }));
+
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
+});
+
+const ROLE_LEVEL = { user: 0, mod: 1, admin: 2, owner: 3 };
+const VALID_ROLES = ['user', 'mod', 'admin', 'owner'];
+const VALID_REPLY_ROLES = ['global', 'user', 'mod', 'admin', 'owner'];
+const loginFailures = new Map();
+
+async function initDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      login TEXT NOT NULL,
+      login_normalized TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','mod','admin','owner')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS forum_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    INSERT INTO forum_settings(key,value) VALUES ('replyMinRole','user')
+      ON CONFLICT (key) DO NOTHING;
+    CREATE TABLE IF NOT EXISTS topics (
+      id TEXT PRIMARY KEY,
+      category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      locked BOOLEAN NOT NULL DEFAULT FALSE,
+      reply_min_role TEXT NOT NULL DEFAULT 'global'
+        CHECK (reply_min_role IN ('global','user','mod','admin','owner')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS replies (
+      id TEXT PRIMARY KEY,
+      topic_id TEXT NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS topics_category_created_idx ON topics(category_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS replies_topic_created_idx ON replies(topic_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS users_role_idx ON users(role);
+  `);
+}
+
+function normalizeLogin(value) {
+  return String(value || '').trim().toLocaleLowerCase('ru');
+}
+function validLogin(value) {
+  return /^[\p{L}\p{N}_-]{3,24}$/u.test(String(value || '').trim());
+}
+function validPassword(value) {
+  return typeof value === 'string' && value.length >= 10 && value.length <= 128;
+}
+function roleAtLeast(actual, required) {
+  return (ROLE_LEVEL[actual] ?? -1) >= (ROLE_LEVEL[required] ?? 99);
+}
+function publicUser(row) {
+  return { id: row.id, login: row.login, role: row.role, joined: new Date(row.created_at).getTime() };
+}
+function asyncRoute(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+function requireAuth(req, res, next) {
+  asyncRoute(async (req, res, next) => {
+    if (!req.session.userId) return res.status(401).json({ error: 'Требуется вход в аккаунт.' });
+    const result = await pool.query(
+      'SELECT id, login, role, created_at FROM users WHERE id=$1',
+      [req.session.userId]
+    );
+    if (!result.rowCount) {
+      req.session.destroy(() => {});
+      return res.status(401).json({ error: 'Сессия больше не действительна.' });
+    }
+    req.user = publicUser(result.rows[0]);
+    next();
+  })(req, res, next);
+}
+function requireRoles(...roles) {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ error: 'Недостаточно прав для этого действия.' });
+    }
+    next();
+  };
+}
+function checkSameOrigin(req, res, next) {
+  const origin = req.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get('host')) {
+        return res.status(403).json({ error: 'Запрос отклонён: неверный источник.' });
+      }
+    } catch {
+      return res.status(403).json({ error: 'Некорректный источник запроса.' });
+    }
+  }
+  next();
+}
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return checkSameOrigin(req, res, next);
+  next();
+});
+
+app.use(session({
+  store: new PgSession({
+    pool,
+    tableName: 'user_sessions',
+    createTableIfMissing: true,
+    pruneSessionInterval: 15 * 60
+  }),
+  name: 'mo.sid',
+  secret: process.env.SESSION_SECRET || crypto.randomBytes(48).toString('hex'),
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: {
+    httpOnly: true,
+    secure: 'auto',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  }
+}));
+
+app.get('/api/health', asyncRoute(async (req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ ok: true, service: 'forum-api', database: 'connected' });
+}));
+
+app.get('/api/setup/status', asyncRoute(async (req, res) => {
+  const result = await pool.query("SELECT EXISTS(SELECT 1 FROM users WHERE role='owner') AS has_owner");
+  res.json({ setupNeeded: !result.rows[0].has_owner });
+}));
+
+app.post('/api/setup/owner', asyncRoute(async (req, res) => {
+  const login = String(req.body?.login || '').trim();
+  const password = req.body?.password;
+  if (!validLogin(login)) return res.status(400).json({ error: 'Логин: от 3 до 24 символов, буквы, цифры, _ или -.' });
+  if (!validPassword(password)) return res.status(400).json({ error: 'Пароль должен содержать от 10 до 128 символов.' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [72819461]);
+    const existing = await client.query("SELECT id FROM users WHERE role='owner' LIMIT 1");
+    if (existing.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Аккаунт основателя уже создан. Первоначальная настройка закрыта.' });
+    }
+    const normalized = normalizeLogin(login);
+    const duplicate = await client.query('SELECT id FROM users WHERE login_normalized=$1', [normalized]);
+    if (duplicate.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Этот логин уже занят.' });
+    }
+    const id = crypto.randomUUID();
+    const hash = await bcrypt.hash(password, 12);
+    const inserted = await client.query(
+      "INSERT INTO users(id,login,login_normalized,password_hash,role) VALUES($1,$2,$3,$4,'owner') RETURNING id,login,role,created_at",
+      [id, login, normalized, hash]
+    );
+    await client.query('COMMIT');
+    req.session.userId = id;
+    res.status(201).json({ user: publicUser(inserted.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.post('/api/auth/register', asyncRoute(async (req, res) => {
+  const login = String(req.body?.login || '').trim();
+  const password = req.body?.password;
+  if (!validLogin(login)) return res.status(400).json({ error: 'Логин: от 3 до 24 символов, буквы, цифры, _ или -.' });
+  if (!validPassword(password)) return res.status(400).json({ error: 'Пароль должен содержать от 10 до 128 символов.' });
+  const owner = await pool.query("SELECT id FROM users WHERE role='owner' LIMIT 1");
+  if (!owner.rowCount) return res.status(403).json({ error: 'Сначала основатель должен завершить первоначальную настройку форума.' });
+  const id = crypto.randomUUID();
+  const hash = await bcrypt.hash(password, 12);
+  try {
+    const result = await pool.query(
+      "INSERT INTO users(id,login,login_normalized,password_hash,role) VALUES($1,$2,$3,$4,'user') RETURNING id,login,role,created_at",
+      [id, login, normalizeLogin(login), hash]
+    );
+    req.session.userId = id;
+    res.status(201).json({ user: publicUser(result.rows[0]) });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'Этот логин уже занят.' });
+    throw error;
+  }
+}));
+
+app.post('/api/auth/login', asyncRoute(async (req, res) => {
+  const login = String(req.body?.login || '').trim();
+  const password = String(req.body?.password || '');
+  const key = normalizeLogin(login);
+  const now = Date.now();
+  const previous = loginFailures.get(key);
+  if (previous?.lockedUntil > now) {
+    const minutes = Math.max(1, Math.ceil((previous.lockedUntil - now) / 60000));
+    return res.status(429).json({ error: 'Слишком много неверных попыток. Повторите через ' + minutes + ' мин.' });
+  }
+  if (previous && previous.windowStartedAt + 15 * 60 * 1000 <= now) loginFailures.delete(key);
+  const result = await pool.query(
+    'SELECT id,login,role,created_at,password_hash FROM users WHERE login_normalized=$1',
+    [key]
+  );
+  const row = result.rows[0];
+  const matches = row ? await bcrypt.compare(password, row.password_hash) : false;
+  if (!matches) {
+    const state = loginFailures.get(key);
+    const count = (state?.count || 0) + 1;
+    const windowStartedAt = state?.windowStartedAt || now;
+    const lockedUntil = count >= 3 ? now + 15 * 60 * 1000 : 0;
+    loginFailures.set(key, { count, windowStartedAt, lockedUntil });
+    return res.status(401).json({
+      error: lockedUntil
+        ? 'Слишком много неверных попыток. Вход для этого логина заблокирован на 15 минут.'
+        : 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
+    });
+  }
+  loginFailures.delete(key);
+  await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
+  req.session.userId = row.id;
+  res.json({ user: publicUser(row) });
+}));
+
+app.post('/api/auth/logout', requireAuth, asyncRoute(async (req, res) => {
+  await new Promise((resolve, reject) => req.session.destroy(error => error ? reject(error) : resolve()));
+  res.clearCookie('mo.sid', { httpOnly: true, secure: 'auto', sameSite: 'lax' });
+  res.json({ ok: true });
+}));
+
+app.get('/api/me', asyncRoute(async (req, res) => {
+  if (!req.session.userId) return res.json({ user: null });
+  const result = await pool.query('SELECT id,login,role,created_at FROM users WHERE id=$1', [req.session.userId]);
+  res.json({ user: result.rowCount ? publicUser(result.rows[0]) : null });
+}));
+
+app.get('/api/state', asyncRoute(async (req, res) => {
+  const [users, categories, topics, replies, setting] = await Promise.all([
+    pool.query('SELECT id,login,role,created_at FROM users ORDER BY created_at ASC'),
+    pool.query('SELECT id,name,description,created_at FROM categories ORDER BY created_at ASC'),
+    pool.query(`SELECT t.id,t.title,t.body,t.locked,t.reply_min_role,t.created_at,
+      t.category_id,c.name AS category,u.login AS author
+      FROM topics t JOIN categories c ON c.id=t.category_id JOIN users u ON u.id=t.author_id
+      ORDER BY t.created_at DESC`),
+    pool.query(`SELECT r.id,r.topic_id,r.body,r.created_at,u.login AS author
+      FROM replies r JOIN users u ON u.id=r.author_id ORDER BY r.created_at ASC`),
+    pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
+  ]);
+  const replyMap = new Map();
+  for (const row of replies.rows) {
+    if (!replyMap.has(row.topic_id)) replyMap.set(row.topic_id, []);
+    replyMap.get(row.topic_id).push({
+      id: row.id, author: row.author, body: row.body, created: new Date(row.created_at).getTime()
+    });
+  }
+  res.json({
+    user: null,
+    users: users.rows.map(publicUser),
+    categories: categories.rows.map(c => ({ id: c.id, name: c.name, description: c.description })),
+    topics: topics.rows.map(t => ({
+      id: t.id, title: t.title, body: t.body, locked: t.locked,
+      replyMinRole: t.reply_min_role, category: t.category, categoryId: t.category_id,
+      author: t.author, created: new Date(t.created_at).getTime(),
+      replies: replyMap.get(t.id) || []
+    })),
+    replyMinRole: setting.rows[0]?.value || 'user'
+  });
+}));
+
+app.post('/api/categories', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const description = String(req.body?.description || '').trim();
+  if (!name || name.length > 60) return res.status(400).json({ error: 'Название раздела должно содержать от 1 до 60 символов.' });
+  if (description.length > 240) return res.status(400).json({ error: 'Описание слишком длинное.' });
+  if (name.toLocaleLowerCase('ru') === 'на рассмотрении') return res.status(400).json({ error: 'Это системный блок для заблокированных тем.' });
+  try {
+    const result = await pool.query(
+      'INSERT INTO categories(id,name,description) VALUES($1,$2,$3) RETURNING id,name,description',
+      [crypto.randomUUID(), name, description]
+    );
+    res.status(201).json({ category: result.rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'Раздел с таким названием уже существует.' });
+    throw error;
+  }
+}));
+
+app.delete('/api/categories/:id', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
+  const result = await pool.query('DELETE FROM categories WHERE id=$1 RETURNING id', [req.params.id]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Раздел не найден.' });
+  res.json({ ok: true });
+}));
+
+app.post('/api/topics', requireAuth, requireRoles('owner','admin','mod'), asyncRoute(async (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const body = String(req.body?.body || '').trim();
+  const categoryId = String(req.body?.categoryId || '');
+  const replyMinRole = VALID_REPLY_ROLES.includes(req.body?.replyMinRole) ? req.body.replyMinRole : 'global';
+  if (!title || title.length > 120 || !body || body.length > 10000) return res.status(400).json({ error: 'Проверьте заголовок и текст темы.' });
+  const category = await pool.query('SELECT id FROM categories WHERE id=$1', [categoryId]);
+  if (!category.rowCount) return res.status(404).json({ error: 'Раздел не найден.' });
+  const id = crypto.randomUUID();
+  await pool.query(
+    'INSERT INTO topics(id,category_id,author_id,title,body,reply_min_role) VALUES($1,$2,$3,$4,$5,$6)',
+    [id, categoryId, req.user.id, title, body, replyMinRole]
+  );
+  res.status(201).json({ id });
+}));
+
+app.patch('/api/topics/:id', requireAuth, requireRoles('owner','admin','mod'), asyncRoute(async (req, res) => {
+  const topic = await pool.query('SELECT id,locked FROM topics WHERE id=$1', [req.params.id]);
+  if (!topic.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
+  const updates = req.body || {};
+  if (Object.prototype.hasOwnProperty.call(updates, 'locked')) {
+    if (!['owner','admin'].includes(req.user.role)) return res.status(403).json({ error: 'Блокировать темы могут только основатель и администратор.' });
+    if (typeof updates.locked !== 'boolean') return res.status(400).json({ error: 'Некорректное значение блокировки.' });
+    await pool.query('UPDATE topics SET locked=$1 WHERE id=$2', [updates.locked, req.params.id]);
+  }
+  if (Object.prototype.hasOwnProperty.call(updates, 'replyMinRole')) {
+    if (!['owner','admin','mod'].includes(req.user.role)) return res.status(403).json({ error: 'Недостаточно прав.' });
+    if (!VALID_REPLY_ROLES.includes(updates.replyMinRole)) return res.status(400).json({ error: 'Некорректная минимальная роль.' });
+    await pool.query('UPDATE topics SET reply_min_role=$1 WHERE id=$2', [updates.replyMinRole, req.params.id]);
+  }
+  res.json({ ok: true });
+}));
+
+app.delete('/api/topics/:id', requireAuth, requireRoles('owner','admin'), asyncRoute(async (req, res) => {
+  const result = await pool.query('DELETE FROM topics WHERE id=$1 RETURNING id', [req.params.id]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
+  res.json({ ok: true });
+}));
+
+app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => {
+  const body = String(req.body?.body || '').trim();
+  if (!body || body.length > 5000) return res.status(400).json({ error: 'Ответ должен содержать от 1 до 5000 символов.' });
+  const result = await pool.query(
+    `SELECT t.id,t.locked,t.reply_min_role,s.value AS global_role
+     FROM topics t CROSS JOIN forum_settings s
+     WHERE t.id=$1 AND s.key='replyMinRole'`,
+    [req.params.id]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
+  const topic = result.rows[0];
+  if (topic.locked) return res.status(409).json({ error: 'Тема заблокирована.' });
+  const minimum = topic.reply_min_role === 'global' ? topic.global_role : topic.reply_min_role;
+  if (!roleAtLeast(req.user.role, minimum)) return res.status(403).json({ error: 'Недостаточно прав для ответа в этой теме.' });
+  await pool.query(
+    'INSERT INTO replies(id,topic_id,author_id,body) VALUES($1,$2,$3,$4)',
+    [crypto.randomUUID(), req.params.id, req.user.id, body]
+  );
+  res.status(201).json({ ok: true });
+}));
+
+app.patch('/api/settings/reply-min-role', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
+  const role = req.body?.role;
+  if (!['user','mod','admin','owner'].includes(role)) return res.status(400).json({ error: 'Некорректная роль.' });
+  await pool.query(
+    "INSERT INTO forum_settings(key,value) VALUES('replyMinRole',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
+    [role]
+  );
+  res.json({ ok: true });
+}));
+
+app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
+  const role = req.body?.role;
+  if (!['user','mod','admin'].includes(role)) return res.status(400).json({ error: 'Основатель не может назначить роль основателя через эту форму.' });
+  const result = await pool.query(
+    "UPDATE users SET role=$1 WHERE id=$2 AND role<>'owner' RETURNING id,login,role,created_at",
+    [role, req.params.id]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Участник не найден или его роль защищена.' });
+  res.json({ user: publicUser(result.rows[0]) });
+}));
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'API-маршрут не найден.' }));
+app.use(express.static(path.join(__dirname), { index: 'index.html', dotfiles: 'deny', maxAge: '1h' }));
+app.use((error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  res.status(500).json({ error: 'Внутренняя ошибка сервера.' });
+});
+
+initDatabase().then(() => {
+  app.listen(PORT, '0.0.0.0', () => console.log('Forum server listening on port ' + PORT));
+}).catch(error => {
+  console.error('Database initialization failed:', error);
+  process.exit(1);
+});
+
+process.on('SIGTERM', async () => {
+  await pool.end().catch(() => {});
+  process.exit(0);
+});
