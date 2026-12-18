@@ -30,9 +30,17 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-const ROLE_LEVEL = { user: 0, mod: 1, admin: 2, owner: 3 };
-const VALID_ROLES = ['user', 'mod', 'admin', 'owner'];
-const VALID_REPLY_ROLES = ['global', 'user', 'mod', 'admin', 'owner'];
+const ROLE_DEFINITIONS = [
+  ['owner','Основатель'], ['proprietor','Владелец'], ['deputy_founder','Зам.Основателя'],
+  ['chief_admin','Г.А'], ['deputy_chief_admin','ЗГА'], ['curator','Куратор'],
+  ['senior_admin','Ст.Администратор'], ['admin','Администратор'], ['junior_admin','Мл.Администратор'],
+  ['senior_moderator','Ст.Модератор'], ['moderator','Модератор'], ['junior_moderator','Мл.Модератор'],
+  ['senior_supervisor','Старший Следящий'], ['supervisor','Следящий'], ['junior_supervisor','Мл.Следящий'], ['user','Участник']
+];
+const ROLE_LEVEL = Object.fromEntries(ROLE_DEFINITIONS.map(([role], index) => [role, ROLE_DEFINITIONS.length-index-1]));
+const VALID_ROLES = ROLE_DEFINITIONS.map(([role]) => role);
+const VALID_ASSIGNABLE_ROLES = VALID_ROLES.filter(role => role !== 'owner');
+const VALID_REPLY_ROLES = ['global', ...VALID_ROLES];
 const dummyPasswordHash = bcrypt.hash('invalid-login-dummy-secret', 12);
 
 async function initDatabase() {
@@ -42,7 +50,7 @@ async function initDatabase() {
       login TEXT NOT NULL,
       login_normalized TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','mod','admin','owner')),
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('owner','proprietor','deputy_founder','chief_admin','deputy_chief_admin','curator','senior_admin','admin','junior_admin','senior_moderator','moderator','junior_moderator','senior_supervisor','supervisor','junior_supervisor','user')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE TABLE IF NOT EXISTS login_attempts (
@@ -78,18 +86,20 @@ async function initDatabase() {
     CREATE TABLE IF NOT EXISTS topics (
       id TEXT PRIMARY KEY,
       category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL DEFAULT 'Удалённый пользователь',
       title TEXT NOT NULL,
       body TEXT NOT NULL,
       locked BOOLEAN NOT NULL DEFAULT FALSE,
       reply_min_role TEXT NOT NULL DEFAULT 'global'
-        CHECK (reply_min_role IN ('global','user','mod','admin','owner')),
+        CHECK (reply_min_role IN ('global','owner','proprietor','deputy_founder','chief_admin','deputy_chief_admin','curator','senior_admin','admin','junior_admin','senior_moderator','moderator','junior_moderator','senior_supervisor','supervisor','junior_supervisor','user')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE TABLE IF NOT EXISTS replies (
       id TEXT PRIMARY KEY,
       topic_id TEXT NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
-      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL DEFAULT 'Удалённый пользователь',
       body TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
