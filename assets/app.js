@@ -67,7 +67,33 @@ function topicUrl(topic){return 'topic.html?id='+encodeURIComponent(topic.id)}
 function profileUrl(user){return 'profile.html?id='+encodeURIComponent(user.id)}
 function userByLogin(login){return db.users.find(user=>user.login===login)||null}
 function profileName(login){const user=userByLogin(login);return user?'<a class="profile-link" href="'+profileUrl(user)+'">'+esc(login)+'</a>':esc(login)}
-function profileAvatar(user,size=''){return '<a class="profile-avatar-link" href="'+profileUrl(user)+'" aria-label="Открыть профиль '+esc(user.login)+'"><span class="avatar '+size+'">'+letter(user.login)+'</span></a>'}
+function profileAvatar(user,size=''){
+ const image=user.avatarUrl?'<img src="'+esc(user.avatarUrl)+'" alt="" loading="lazy">':letter(user.login);
+ return '<a class="profile-avatar-link" href="'+profileUrl(user)+'" aria-label="Открыть профиль '+esc(user.login)+'"><span class="avatar '+size+(user.avatarUrl?' has-image':'')+'">'+image+'</span></a>';
+}
+async function prepareAvatar(file){
+ if(!file)throw new Error('Сначала выберите фотографию.');
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Поддерживаются JPEG, PNG и WebP.');
+ if(file.size>5*1024*1024)throw new Error('Исходный файл не должен превышать 5 МБ.');
+ if(typeof createImageBitmap!=='function')throw new Error('Этот браузер не поддерживает обработку изображений.');
+ let bitmap;
+ try{bitmap=await createImageBitmap(file)}catch{throw new Error('Не удалось открыть выбранное изображение.');}
+ try{
+  if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>25000000)throw new Error('Слишком большое разрешение фотографии.');
+  const side=Math.min(bitmap.width,bitmap.height),sx=(bitmap.width-side)/2,sy=(bitmap.height-side)/2;
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
+  const context=canvas.getContext('2d');
+  if(!context)throw new Error('Не удалось обработать фотографию.');
+  context.fillStyle='#24272c';context.fillRect(0,0,512,512);
+  context.drawImage(bitmap,sx,sy,side,side,0,0,512,512);
+  const toJpeg=quality=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+  let blob=await toJpeg(.84);
+  if(!blob)throw new Error('Не удалось подготовить фотографию.');
+  if(blob.size>400*1024)blob=await toJpeg(.66);
+  if(!blob||blob.size>400*1024)throw new Error('Не удалось уменьшить фотографию до 400 КБ. Выберите другое изображение.');
+  return blob;
+ }finally{bitmap.close?.();}
+}
 function letter(name){return esc(String(name||'?').trim().charAt(0).toUpperCase()||'?')}
 function empty(title,description){return '<div class="empty-state"><strong>'+esc(title)+'</strong>'+esc(description)+'</div>'}
 function sectionCards(){
@@ -154,7 +180,7 @@ function topicPage(){
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
  const replyRule=canCreateTopics()?'<section class="panel reply-settings"><h2>Настройки ответов</h2><p class="page-lead">Выберите, с какой роли можно отвечать именно в этой теме.</p><label class="label" for="topicReplyMinRole">Минимальная роль для ответа</label><select class="field" id="topicReplyMinRole">'+replyRuleOptions(topic.replyMinRole||'global')+'</select><div id="topicReplySettingStatus" class="topic-meta" aria-live="polite">'+esc(replyRuleDescription(topic))+'</div></section>':'';
  let replyArea='';
- if(topic.locked)replyArea='<div class="notice warning">Тема заблокирована. Оставлять новые ответы нельзя. Разблокировать тему могут основатель и администратор.</div>';
+ if(topic.locked)replyArea='<div class="notice warning">Тема на рассмотрении. Оставлять новые ответы временно нельзя. Ожидайте: тема будет разблокирована администратором или основателем.</div>';
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
  else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary">Отправить ответ</button></form>';
@@ -211,10 +237,22 @@ function profile(){
  const ownReplies=db.topics.flatMap(topic=>(topic.replies||[]).filter(reply=>reply.author===user.login).map(reply=>({topic,reply}))).sort((a,b)=>b.reply.created-a.reply.created);
  const recentReplies=ownReplies.slice(0,5).map(({topic,reply})=>'<article class="topic-row"><div class="topic-main"><div class="topic-copy"><h3 class="topic-title-line"><a href="'+topicUrl(topic)+'">'+esc(topic.title)+'</a></h3><p class="topic-meta">'+dateTime(reply.created)+'</p><p class="profile-reply-preview">'+esc(reply.body)+'</p></div></div></article>').join('');
  const ownTopicCards=ownTopics.map(topicCard).join('');
+ const avatarControls=!ownProfile?'':'<section class="panel reply-settings profile-avatar-controls"><h2>Аватар профиля</h2><p class="page-lead">Загрузи фотографию JPEG, PNG или WebP. Она будет отображаться в профиле, списке участников и рядом с твоими ответами. Исходный файл — до 5 МБ, сохранённый аватар — до 400 КБ.</p><form class="form" id="avatarForm"><label class="label">Выбрать фотографию<input class="field" type="file" name="avatar" accept="image/jpeg,image/png,image/webp" required></label><div id="avatarStatus" class="topic-meta" role="status" aria-live="polite"></div><button class="primary" type="submit">Установить аватар</button></form></section>';
  const ownControls=!ownProfile?'':user.role==='owner'
   ?'<section class="panel reply-settings profile-account-controls"><h2>Управление аккаунтом</h2><div class="notice warning">Аккаунт основателя защищён. Его нельзя удалить.</div></section>'
   :'<section class="panel reply-settings profile-account-controls"><h2>Удалить аккаунт</h2><p class="page-lead">Удаление необратимо. Твои темы и ответы останутся на форуме, но имя автора будет заменено на «Удалённый пользователь».</p><form class="form" id="deleteAccountForm"><label class="label">Подтверди пароль<input class="field" type="password" name="password" required autocomplete="current-password"></label><div id="deleteAccountError" class="danger" role="alert"></div><button class="danger" type="submit">Удалить мой аккаунт</button></form></section>';
- shell('<section class="content"><a class="topic-meta section-back" href="members.html">'+svgIcon('back')+' Все участники</a><section class="panel profile-header"><div class="profile-identity">'+profileAvatar(user,'avatar-large')+'<div class="profile-title"><h1 class="page-title">'+esc(user.login)+'</h1>'+badge(user.role)+'<p class="topic-meta">На форуме с '+date(user.joined)+'</p></div></div></section><div class="stats profile-stats"><div class="stat"><div><b>'+ownTopics.length+'</b><span>Создано тем</span></div></div><div class="stat"><div><b>'+ownReplies.length+'</b><span>Ответов</span></div></div><div class="stat"><div><b>'+date(user.joined)+'</b><span>Дата регистрации</span></div></div></div><div class="section-head"><div><h2>Темы пользователя</h2><p>Публикации, созданные этим участником.</p></div></div><section class="panel topic-list">'+(ownTopicCards||empty('Тем пока нет','Пользователь ещё не создавал темы.'))+'</section><div class="section-head"><div><h2>Последние ответы</h2><p>Недавняя активность в обсуждениях.</p></div></div><section class="panel topic-list">'+(recentReplies||empty('Ответов пока нет','Пользователь ещё не оставлял ответы.'))+'</section>'+ownControls+'</section>');
+ shell('<section class="content"><a class="topic-meta section-back" href="members.html">'+svgIcon('back')+' Все участники</a><section class="panel profile-header"><div class="profile-identity">'+profileAvatar(user,'avatar-large')+'<div class="profile-title"><h1 class="page-title">'+esc(user.login)+'</h1>'+badge(user.role)+'<p class="topic-meta">На форуме с '+date(user.joined)+'</p></div></div></section>'+avatarControls+'<div class="stats profile-stats"><div class="stat"><div><b>'+ownTopics.length+'</b><span>Создано тем</span></div></div><div class="stat"><div><b>'+ownReplies.length+'</b><span>Ответов</span></div></div><div class="stat"><div><b>'+date(user.joined)+'</b><span>Дата регистрации</span></div></div></div><div class="section-head"><div><h2>Темы пользователя</h2><p>Публикации, созданные этим участником.</p></div></div><section class="panel topic-list">'+(ownTopicCards||empty('Тем пока нет','Пользователь ещё не создавал темы.'))+'</section><div class="section-head"><div><h2>Последние ответы</h2><p>Недавняя активность в обсуждениях.</p></div></div><section class="panel topic-list">'+(recentReplies||empty('Ответов пока нет','Пользователь ещё не оставлял ответы.'))+'</section>'+ownControls+'</section>');
+ $('#avatarForm')?.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const form=e.currentTarget,status=$('#avatarStatus'),button=form.querySelector('button[type="submit"]');
+  status.textContent='';button.disabled=true;
+  try{
+   const blob=await prepareAvatar(form.elements.avatar.files?.[0]);
+   await api('/api/me/avatar',{method:'PUT',body:blob,headers:{'Content-Type':'image/jpeg'}});
+   status.textContent='Аватар сохранён.';
+   location.reload();
+  }catch(error){status.textContent=error.message;button.disabled=false}
+ });
  $('#deleteAccountForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
   const form=e.currentTarget,error=$('#deleteAccountError');
