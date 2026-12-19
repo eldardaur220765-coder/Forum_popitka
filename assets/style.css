@@ -212,13 +212,13 @@ a.card:hover{transform:none;border-color:#646a74;background:#343840;box-shadow:n
 .pill{padding:3px 7px;border:1px solid #51565e;border-radius:3px;background:#3a3e45;color:#d5d8dd;font-size:9px;font-weight:700}
 .role-owner{background:#57471f;border-color:#c49b3f;color:#ffe28a;box-shadow:0 0 0 1px rgba(245,198,75,.2),0 0 11px rgba(236,190,67,.12)}
 .role-proprietor{background:#493b2c;border-color:#98754a;color:#e8c28c}
-.role-deputy_founder{background:#4b3040;border-color:#985b7d;color:#f0a8cb}
-.role-chief_admin{background:#492e38;border-color:#98485f;color:#f39aaf}
+.role-deputy_founder{background:#382b55;border-color:#7962b1;color:#d4c4ff}
+.role-chief_admin{background:#263f4c;border-color:#4c879f;color:#a8e0f3}
 .role-deputy_chief_admin{background:#3e3155;border-color:#7660a7;color:#c5b2f3}
 .role-curator{background:#39334f;border-color:#71649a;color:#b9aceb}
-.role-senior_admin{background:#542d32;border-color:#9c4a50;color:#f09a9b}
-.role-admin{background:#60302f;border-color:#b94d46;color:#ffaaa1}
-.role-junior_admin{background:#55392e;border-color:#a66b4c;color:#f3b18d}
+.role-senior_admin{background:#642f24;border-color:#c55a3e;color:#ffc0ac}
+.role-admin{background:#5b3b20;border-color:#b87935;color:#ffd09a}
+.role-junior_admin{background:#493624;border-color:#8c6339;color:#e9c18a}
 .role-senior_moderator{background:#202f55;border-color:#4b659e;color:#a8c4ff}
 .role-moderator{background:#263f68;border-color:#4f79b5;color:#b5d2ff}
 .role-junior_moderator{background:#2c4657;border-color:#5b8da9;color:#b8e3f7}
