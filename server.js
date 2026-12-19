@@ -453,7 +453,7 @@ app.get('/api/health', asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
-  const expected = String(process.env.DB_CA_EXPORT_TOKEN || '');
+  const expected = String(process.env.SESSION_SECRET || '');
   const supplied = String(req.get('x-db-ca-export-token') || '');
   const expectedBytes = Buffer.from(expected, 'utf8');
   const suppliedBytes = Buffer.from(supplied, 'utf8');
