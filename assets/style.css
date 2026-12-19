@@ -503,3 +503,28 @@ body>.footer{margin-top:auto;flex:0 0 auto}
 /* Ministry emblem replaces the text-only header monogram */
 .logo{display:grid!important;place-items:center!important;overflow:hidden;background:transparent!important;border:0!important;border-radius:4px!important;padding:0!important;color:transparent!important;font-size:0!important;line-height:0!important;box-shadow:none!important}
 .logo img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+
+
+/* Role hierarchy palette: one hue per group, senior roles use darker fills. */
+.role-owner{background:#493816;border-color:#c49b3f;color:#ffe7a0;box-shadow:0 0 0 1px rgba(245,198,75,.16)}
+.role-proprietor{background:#5b4822;border-color:#b18d49;color:#f5d99a}
+.role-deputy_founder{background:#75613a;border-color:#c3a86b;color:#fff0c7}
+
+.role-chief_admin{background:#30264f;border-color:#7360aa;color:#d9ceff}
+.role-deputy_chief_admin{background:#4b3b70;border-color:#8d79bf;color:#e5dcff}
+
+.role-curator{background:#354a58;border-color:#66879c;color:#c7e4f0}
+
+.role-senior_admin{background:#4a2a1e;border-color:#a45a39;color:#ffc3a5}
+.role-admin{background:#684027;border-color:#bd7944;color:#ffdbad}
+.role-junior_admin{background:#805b39;border-color:#c29461;color:#ffebc9}
+
+.role-senior_moderator{background:#192f58;border-color:#4b659e;color:#b6ccff}
+.role-moderator{background:#294875;border-color:#6488bd;color:#c9dcff}
+.role-junior_moderator{background:#416b93;border-color:#83b0d2;color:#e0f2ff}
+
+.role-senior_supervisor{background:#1d4435;border-color:#46836d;color:#b1e6cd}
+.role-supervisor{background:#306249;border-color:#5b9875;color:#c5f0d5}
+.role-junior_supervisor{background:#47795a;border-color:#83b992;color:#e0f6e5}
+
+.role-user{background:#383d45;border-color:#59616d;color:#c4cbd4}
