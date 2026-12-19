@@ -765,7 +765,7 @@ app.get('/api/state', asyncRoute(async (req, res) => {
       t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
       FROM topics t JOIN categories c ON c.id=t.category_id LEFT JOIN users u ON u.id=t.author_id
       ORDER BY t.created_at DESC,t.id DESC LIMIT $1 OFFSET $2`, offsets.topics, 100),
-    readPage(`SELECT r.id,r.topic_id,r.body,r.created_at,
+    readPage(`SELECT r.id,r.topic_id,r.author_id,r.body,r.created_at,
       COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author
       FROM replies r LEFT JOIN users u ON u.id=r.author_id
       ORDER BY r.created_at ASC,r.id ASC LIMIT $1 OFFSET $2`, offsets.replies, 250),
@@ -782,7 +782,7 @@ app.get('/api/state', asyncRoute(async (req, res) => {
       author: t.author, created: new Date(t.created_at).getTime(), replies: []
     })),
     replies: replies.rows.map(row => ({
-      id: row.id, topicId: row.topic_id, author: row.author, body: row.body,
+      id: row.id, topicId: row.topic_id, authorId: row.author_id, author: row.author, body: row.body,
       created: new Date(row.created_at).getTime()
     })),
     pagination: {
@@ -899,6 +899,64 @@ app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => 
     );
     await client.query('COMMIT');
     res.status(201).json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.patch('/api/replies/:id', requireAuth, asyncRoute(async (req, res) => {
+  const submittedBody = req.body?.body;
+  if (typeof submittedBody !== 'string') {
+    return res.status(400).json({ error: 'Введите текст ответа.' });
+  }
+  const body = submittedBody.trim();
+  if (!body || body.length > 5000) {
+    return res.status(400).json({ error: 'Ответ должен содержать от 1 до 5000 символов.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const ownedReply = await client.query(
+      'SELECT id FROM replies WHERE id=$1 AND author_id=$2 FOR UPDATE',
+      [req.params.id, req.user.id]
+    );
+    if (!ownedReply.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Ответ не найден или вы не являетесь его автором.' });
+    }
+
+    await client.query(
+      'UPDATE replies SET body=$1 WHERE id=$2 AND author_id=$3',
+      [body, req.params.id, req.user.id]
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.delete('/api/replies/:id', requireAuth, asyncRoute(async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const deleted = await client.query(
+      'DELETE FROM replies WHERE id=$1 AND author_id=$2 RETURNING id',
+      [req.params.id, req.user.id]
+    );
+    if (!deleted.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Ответ не найден или вы не являетесь его автором.' });
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
