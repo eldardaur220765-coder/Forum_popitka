@@ -38,9 +38,17 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '32kb' }));
 
+const PG_CA_CERT_PEM = String(process.env.PG_CA_CERT_PEM || '').replace(/\\r\\n/g, '\\n').trim();
+const postgresSSL = PG_CA_CERT_PEM
+  ? { ca: PG_CA_CERT_PEM, rejectUnauthorized: true }
+  : { rejectUnauthorized: false };
+if (!PG_CA_CERT_PEM) {
+  console.warn('PostgreSQL TLS certificate verification remains disabled: set PG_CA_CERT_PEM to the Postgres service root.crt to enable strict verification.');
+}
+
 const pool = new Pool({
   connectionString: DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: postgresSSL,
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
@@ -417,20 +425,6 @@ app.use(session({
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000
   }
-}));
-
-app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
-  const expected = String(process.env.DB_CA_EXPORT_TOKEN || '');
-  const supplied = String(req.query.token || '');
-  const expectedBytes = Buffer.from(expected);
-  const suppliedBytes = Buffer.from(supplied);
-  if (!expected || expectedBytes.length !== suppliedBytes.length ||
-      !crypto.timingSafeEqual(expectedBytes, suppliedBytes)) {
-    return res.status(404).end();
-  }
-  const result = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
-  if (!result.rows[0]?.ca) return res.status(404).end();
-  res.type('text/plain').set('Cache-Control', 'no-store, max-age=0').send(result.rows[0].ca);
 }));
 
 app.get('/api/health', asyncRoute(async (req, res) => {
