@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const crypto = require('node:crypto');
+const net = require('node:net');
 const express = require('express');
 const helmet = require('helmet');
 const session = require('express-session');
@@ -19,7 +20,22 @@ if (!DATABASE_URL) {
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      objectSrc: ["'none'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:'],
+      fontSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'self'"]
+    }
+  }
+}));
 app.use(express.json({ limit: '32kb' }));
 
 const pool = new Pool({
@@ -71,6 +87,17 @@ async function initDatabase() {
       next_allowed_at TIMESTAMPTZ NOT NULL,
       PRIMARY KEY (ip_hash, action)
     );
+    CREATE TABLE IF NOT EXISTS ip_state_rate_limits (
+      ip_hash TEXT PRIMARY KEY,
+      window_started_at TIMESTAMPTZ NOT NULL,
+      request_count INTEGER NOT NULL CHECK (request_count >= 0)
+    );
+    CREATE TABLE IF NOT EXISTS user_action_limits (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK (action IN ('reply','account_delete')),
+      next_allowed_at TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (user_id, action)
+    );
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
@@ -106,6 +133,10 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS topics_category_created_idx ON topics(category_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS replies_topic_created_idx ON replies(topic_id, created_at ASC);
     CREATE INDEX IF NOT EXISTS users_role_idx ON users(role);
+    CREATE INDEX IF NOT EXISTS ip_action_limits_expiry_idx ON ip_action_limits(next_allowed_at);
+    CREATE INDEX IF NOT EXISTS ip_login_attempts_window_idx ON ip_login_attempts(window_started_at);
+    CREATE INDEX IF NOT EXISTS ip_state_rate_limits_window_idx ON ip_state_rate_limits(window_started_at);
+    CREATE INDEX IF NOT EXISTS user_action_limits_expiry_idx ON user_action_limits(next_allowed_at);
   `);
 
   // Migrate existing role values and add author snapshots before any account can be deleted.
@@ -172,7 +203,11 @@ async function verifyPassword(value, storedHash) {
   return bcrypt.compare(value, storedHash);
 }
 function clientIpHash(req) {
-  let ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().toLowerCase();
+  // Railway's public edge replaces X-Real-IP with the visitor's actual IP.
+  // Never trust a raw X-Forwarded-For value for security limits.
+  let ip = String(req.get('x-real-ip') || '').trim();
+  if (net.isIP(ip) === 0) ip = String(req.socket?.remoteAddress || 'unknown').trim();
+  ip = ip.toLowerCase();
   if (ip.startsWith('::ffff:')) ip = ip.slice(7);
   return crypto.createHash('sha256').update(ip, 'utf8').digest('hex');
 }
@@ -194,6 +229,101 @@ async function claimIpCooldown(client, ipHash, action, cooldownMs, now = new Dat
     [ipHash, action, new Date(now.getTime() + cooldownMs)]
   );
   return 0;
+}
+async function claimUserCooldown(client, userId, action, cooldownMs, now = new Date()) {
+  await client.query(
+    'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+    ['user-action:' + userId + ':' + action]
+  );
+  const current = await client.query(
+    'SELECT next_allowed_at FROM user_action_limits WHERE user_id=$1 AND action=$2 FOR UPDATE',
+    [userId, action]
+  );
+  if (current.rowCount) {
+    const nextAllowedAt = new Date(current.rows[0].next_allowed_at);
+    if (nextAllowedAt > now) {
+      return Math.max(1, Math.ceil((nextAllowedAt.getTime() - now.getTime()) / 1000));
+    }
+  }
+  await client.query(
+    `INSERT INTO user_action_limits(user_id,action,next_allowed_at)
+     VALUES($1,$2,$3)
+     ON CONFLICT(user_id,action) DO UPDATE SET next_allowed_at=EXCLUDED.next_allowed_at`,
+    [userId, action, new Date(now.getTime() + cooldownMs)]
+  );
+  return 0;
+}
+async function claimStateReadLimit(req, limit = 120, windowMs = 60000) {
+  const ipHash = clientIpHash(req);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+      ['state-read:' + ipHash]
+    );
+    const result = await client.query(
+      'SELECT window_started_at,request_count FROM ip_state_rate_limits WHERE ip_hash=$1 FOR UPDATE',
+      [ipHash]
+    );
+    const now = new Date();
+    const row = result.rows[0];
+    if (row && new Date(row.window_started_at).getTime() + windowMs > now.getTime()) {
+      if (row.request_count >= limit) {
+        const retryAfter = Math.max(1, Math.ceil((new Date(row.window_started_at).getTime() + windowMs - now.getTime()) / 1000));
+        await client.query('COMMIT');
+        return retryAfter;
+      }
+      await client.query(
+        'UPDATE ip_state_rate_limits SET request_count=request_count+1 WHERE ip_hash=$1',
+        [ipHash]
+      );
+    } else {
+      await client.query(
+        `INSERT INTO ip_state_rate_limits(ip_hash,window_started_at,request_count)
+         VALUES($1,$2,1)
+         ON CONFLICT(ip_hash) DO UPDATE SET window_started_at=EXCLUDED.window_started_at,request_count=1`,
+        [ipHash, now]
+      );
+    }
+    await client.query('COMMIT');
+    return 0;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+function pageOffset(req, key, skipKey) {
+  if (req.query[skipKey] === '1') return null;
+  const raw = req.query[key];
+  const value = raw === undefined ? 0 : Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 10000000) return NaN;
+  return value;
+}
+async function readPage(sql, offset, pageSize) {
+  if (offset === null) return { rows: [], hasMore: false };
+  const result = await pool.query(sql, [pageSize + 1, offset]);
+  const hasMore = result.rows.length > pageSize;
+  return { rows: hasMore ? result.rows.slice(0, pageSize) : result.rows, hasMore };
+}
+async function establishSession(req, userId) {
+  await new Promise((resolve, reject) => {
+    req.session.regenerate(error => error ? reject(error) : resolve());
+  });
+  req.session.userId = userId;
+  await new Promise((resolve, reject) => {
+    req.session.save(error => error ? reject(error) : resolve());
+  });
+}
+async function cleanupExpiredLimitRecords() {
+  await Promise.all([
+    pool.query("DELETE FROM ip_action_limits WHERE next_allowed_at < NOW() - INTERVAL '1 day'"),
+    pool.query("DELETE FROM ip_login_attempts WHERE window_started_at < NOW() - INTERVAL '1 day'"),
+    pool.query("DELETE FROM ip_state_rate_limits WHERE window_started_at < NOW() - INTERVAL '1 day'"),
+    pool.query("DELETE FROM user_action_limits WHERE next_allowed_at < NOW() - INTERVAL '1 day'")
+  ]);
 }
 function roleAtLeast(actual, required) {
   return (ROLE_LEVEL[actual] ?? -1) >= (ROLE_LEVEL[required] ?? 99);
@@ -236,17 +366,33 @@ function requireAtLeastRole(role) {
   };
 }
 function checkSameOrigin(req, res, next) {
+  const expectedHost = req.get('host');
+  const expectedProtocol = req.secure ? 'https:' : 'http:';
   const origin = req.get('origin');
+  const referer = req.get('referer');
+
   if (origin) {
     try {
-      if (new URL(origin).host !== req.get('host')) {
+      const parsed = new URL(origin);
+      if (parsed.host !== expectedHost || parsed.protocol !== expectedProtocol) {
         return res.status(403).json({ error: 'Запрос отклонён: неверный источник.' });
       }
     } catch {
       return res.status(403).json({ error: 'Некорректный источник запроса.' });
     }
+    return next();
   }
-  next();
+
+  if (req.get('sec-fetch-site') === 'same-origin') return next();
+  if (referer) {
+    try {
+      const parsed = new URL(referer);
+      if (parsed.host === expectedHost && parsed.protocol === expectedProtocol) return next();
+    } catch {
+      // Invalid Referer is rejected below.
+    }
+  }
+  return res.status(403).json({ error: 'Запрос отклонён: не удалось подтвердить источник.' });
 }
 app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return checkSameOrigin(req, res, next);
@@ -271,6 +417,20 @@ app.use(session({
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000
   }
+}));
+
+app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
+  const expected = String(process.env.DB_CA_EXPORT_TOKEN || '');
+  const supplied = String(req.query.token || '');
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(supplied);
+  if (!expected || expectedBytes.length !== suppliedBytes.length ||
+      !crypto.timingSafeEqual(expectedBytes, suppliedBytes)) {
+    return res.status(404).end();
+  }
+  const result = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
+  if (!result.rows[0]?.ca) return res.status(404).end();
+  res.type('text/plain').set('Cache-Control', 'no-store, max-age=0').send(result.rows[0].ca);
 }));
 
 app.get('/api/health', asyncRoute(async (req, res) => {
@@ -321,7 +481,7 @@ app.post('/api/setup/owner', asyncRoute(async (req, res) => {
       [id, login, normalized, hash]
     );
     await client.query('COMMIT');
-    req.session.userId = id;
+    await establishSession(req, id);
     res.status(201).json({ user: publicUser(inserted.rows[0]) });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -360,7 +520,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
       [id, login, normalizeLogin(login), hash]
     );
     await client.query('COMMIT');
-    req.session.userId = id;
+    await establishSession(req, id);
     res.status(201).json({ user: publicUser(result.rows[0]) });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -453,10 +613,10 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
       const upgradedHash = await hashPassword(password);
       await client.query('UPDATE users SET password_hash=$1 WHERE id=$2', [upgradedHash, row.id]);
     }
-    await client.query('DELETE FROM ip_login_attempts WHERE ip_hash=$1', [ipHash]);
+    // Do not clear the shared IP failure counter after a successful login:
+    // another account behind the same address may still be under attack.
     await client.query('COMMIT');
-    await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
-    req.session.userId = row.id;
+    await establishSession(req, row.id);
     res.json({ user: publicUser(row) });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -488,8 +648,18 @@ app.post('/api/account/delete', requireAuth, asyncRoute(async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Аккаунт основателя защищён и не может быть удалён через настройки.' });
     }
+
+    const retryAfter = await claimUserCooldown(client, account.id, 'account_delete', 5000);
+    if (retryAfter) {
+      await client.query('COMMIT');
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'Подтверждать удаление аккаунта можно не чаще одного раза в 5 секунд. Повторите через ' + retryAfter + ' сек.'
+      });
+    }
     if (!await verifyPassword(password, account.password_hash)) {
-      await client.query('ROLLBACK');
+      // Keep the cooldown even when the password is wrong.
+      await client.query('COMMIT');
       return res.status(401).json({ error: 'Неверный пароль. Аккаунт не удалён.' });
     }
     await client.query("UPDATE topics SET author_name='Удалённый пользователь' WHERE author_id=$1", [account.id]);
@@ -515,25 +685,38 @@ app.get('/api/me', asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/state', asyncRoute(async (req, res) => {
-  const [users, categories, topics, replies, setting] = await Promise.all([
-    pool.query('SELECT id,login,role,created_at FROM users ORDER BY created_at ASC'),
-    pool.query('SELECT id,name,description,created_at FROM categories ORDER BY created_at ASC'),
-    pool.query(`SELECT t.id,t.title,t.body,t.locked,t.reply_min_role,t.created_at,
-      t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
-      FROM topics t JOIN categories c ON c.id=t.category_id LEFT JOIN users u ON u.id=t.author_id
-      ORDER BY t.created_at DESC`),
-    pool.query(`SELECT r.id,r.topic_id,r.body,r.created_at,
-      COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author
-      FROM replies r LEFT JOIN users u ON u.id=r.author_id ORDER BY r.created_at ASC`),
-    pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
-  ]);
-  const replyMap = new Map();
-  for (const row of replies.rows) {
-    if (!replyMap.has(row.topic_id)) replyMap.set(row.topic_id, []);
-    replyMap.get(row.topic_id).push({
-      id: row.id, author: row.author, body: row.body, created: new Date(row.created_at).getTime()
+  const retryAfter = await claimStateReadLimit(req, 120, 60000);
+  if (retryAfter) {
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({
+      error: 'Слишком много запросов к публичным данным. Повторите через ' + retryAfter + ' сек.'
     });
   }
+
+  const offsets = {
+    users: pageOffset(req, 'usersOffset', 'skipUsers'),
+    categories: pageOffset(req, 'categoriesOffset', 'skipCategories'),
+    topics: pageOffset(req, 'topicsOffset', 'skipTopics'),
+    replies: pageOffset(req, 'repliesOffset', 'skipReplies')
+  };
+  if (Object.values(offsets).some(value => Number.isNaN(value))) {
+    return res.status(400).json({ error: 'Некорректный номер страницы.' });
+  }
+
+  const [users, categories, topics, replies, setting] = await Promise.all([
+    readPage('SELECT id,login,role,created_at FROM users ORDER BY created_at ASC,id ASC LIMIT $1 OFFSET $2', offsets.users, 250),
+    readPage('SELECT id,name,description,created_at FROM categories ORDER BY created_at ASC,id ASC LIMIT $1 OFFSET $2', offsets.categories, 100),
+    readPage(`SELECT t.id,t.title,t.body,t.locked,t.reply_min_role,t.created_at,
+      t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
+      FROM topics t JOIN categories c ON c.id=t.category_id LEFT JOIN users u ON u.id=t.author_id
+      ORDER BY t.created_at DESC,t.id DESC LIMIT $1 OFFSET $2`, offsets.topics, 100),
+    readPage(`SELECT r.id,r.topic_id,r.body,r.created_at,
+      COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author
+      FROM replies r LEFT JOIN users u ON u.id=r.author_id
+      ORDER BY r.created_at ASC,r.id ASC LIMIT $1 OFFSET $2`, offsets.replies, 250),
+    pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
+  ]);
+
   res.json({
     user: null,
     users: users.rows.map(publicUser),
@@ -541,9 +724,18 @@ app.get('/api/state', asyncRoute(async (req, res) => {
     topics: topics.rows.map(t => ({
       id: t.id, title: t.title, body: t.body, locked: t.locked,
       replyMinRole: t.reply_min_role, category: t.category, categoryId: t.category_id,
-      author: t.author, created: new Date(t.created_at).getTime(),
-      replies: replyMap.get(t.id) || []
+      author: t.author, created: new Date(t.created_at).getTime(), replies: []
     })),
+    replies: replies.rows.map(row => ({
+      id: row.id, topicId: row.topic_id, author: row.author, body: row.body,
+      created: new Date(row.created_at).getTime()
+    })),
+    pagination: {
+      users: { hasMore: users.hasMore },
+      categories: { hasMore: categories.hasMore },
+      topics: { hasMore: topics.hasMore },
+      replies: { hasMore: replies.hasMore }
+    },
     replyMinRole: setting.rows[0]?.value || 'user'
   });
 }));
@@ -614,22 +806,50 @@ app.delete('/api/topics/:id', requireAuth, requireAtLeastRole('admin'), asyncRou
 app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => {
   const body = String(req.body?.body || '').trim();
   if (!body || body.length > 5000) return res.status(400).json({ error: 'Ответ должен содержать от 1 до 5000 символов.' });
-  const result = await pool.query(
-    `SELECT t.id,t.locked,t.reply_min_role,s.value AS global_role
-     FROM topics t CROSS JOIN forum_settings s
-     WHERE t.id=$1 AND s.key='replyMinRole'`,
-    [req.params.id]
-  );
-  if (!result.rowCount) return res.status(404).json({ error: 'Тема не найдена.' });
-  const topic = result.rows[0];
-  if (topic.locked) return res.status(409).json({ error: 'Тема заблокирована.' });
-  const minimum = topic.reply_min_role === 'global' ? topic.global_role : topic.reply_min_role;
-  if (!roleAtLeast(req.user.role, minimum)) return res.status(403).json({ error: 'Недостаточно прав для ответа в этой теме.' });
-  await pool.query(
-    'INSERT INTO replies(id,topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4,$5)',
-    [crypto.randomUUID(), req.params.id, req.user.id, req.user.login, body]
-  );
-  res.status(201).json({ ok: true });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT t.id,t.locked,t.reply_min_role,s.value AS global_role
+       FROM topics t CROSS JOIN forum_settings s
+       WHERE t.id=$1 AND s.key='replyMinRole'`,
+      [req.params.id]
+    );
+    if (!result.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Тема не найдена.' });
+    }
+    const topic = result.rows[0];
+    if (topic.locked) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Тема заблокирована.' });
+    }
+    const minimum = topic.reply_min_role === 'global' ? topic.global_role : topic.reply_min_role;
+    if (!roleAtLeast(req.user.role, minimum)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Недостаточно прав для ответа в этой теме.' });
+    }
+
+    const retryAfter = await claimUserCooldown(client, req.user.id, 'reply', 8000);
+    if (retryAfter) {
+      await client.query('COMMIT');
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'Отправлять ответы можно не чаще одного раза в 8 секунд. Повторите через ' + retryAfter + ' сек.'
+      });
+    }
+    await client.query(
+      'INSERT INTO replies(id,topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4,$5)',
+      [crypto.randomUUID(), req.params.id, req.user.id, req.user.login, body]
+    );
+    await client.query('COMMIT');
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.patch('/api/settings/reply-min-role', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
@@ -654,7 +874,7 @@ app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-маршрут не найден.' }));
-app.use('/assets', express.static(path.join(__dirname, 'assets'), { dotfiles: 'deny', maxAge: '1h' }));
+app.use('/assets', express.static(path.join(__dirname, 'assets'), { dotfiles: 'deny', maxAge: 0 }));
 app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html', '/login.html', '/members.html', '/admin.html', '/owner.html', '/account.html', '/profile.html'], (req, res) => {
   const file = req.path === '/' ? 'index.html' : req.path.slice(1);
   res.sendFile(path.join(__dirname, file));
@@ -665,7 +885,12 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Внутренняя ошибка сервера.' });
 });
 
-initDatabase().then(() => {
+initDatabase().then(async () => {
+  await cleanupExpiredLimitRecords().catch(error => console.error('Initial limit cleanup failed:', error));
+  const cleanupTimer = setInterval(() => {
+    cleanupExpiredLimitRecords().catch(error => console.error('Scheduled limit cleanup failed:', error));
+  }, 60 * 60 * 1000);
+  cleanupTimer.unref();
   app.listen(PORT, '0.0.0.0', () => console.log('Forum server listening on port ' + PORT));
 }).catch(error => {
   console.error('Database initialization failed:', error);
