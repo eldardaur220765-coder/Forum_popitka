@@ -230,7 +230,7 @@ function formatReplyBody(body,highlightStatuses=false){
  const text=String(body??'');
  if(!highlightStatuses)return esc(text);
  return text.replace(/отказано|одобрено/giu,(word,offset,source)=>{
-  const isWordCharacter=character=>!!character&&/[\\p{L}\\p{N}_]/u.test(character);
+  const isWordCharacter=character=>!!character&&/[A-Za-zА-Яа-яЁё0-9_]/u.test(character);
   if(isWordCharacter(source[offset-1])||isWordCharacter(source[offset+word.length]))return esc(word);
   const className=word.toLocaleLowerCase('ru')==='отказано'?'reply-status-denied':'reply-status-approved';
   return '<span class="'+className+'">'+esc(word)+'</span>';
