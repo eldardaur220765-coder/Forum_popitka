@@ -528,3 +528,32 @@ body>.footer{margin-top:auto;flex:0 0 auto}
 .role-junior_supervisor{background:#424e46;border-color:#728477;color:#d6e0d9}
 
 .role-user{background:#373b41;border-color:#555d67;color:#c3c8cf}
+
+
+/* Founder nickname: black text, kept readable on the dark forum theme. */
+.profile-link.owner-name{
+ color:#111!important;
+ background:#c8cbd0;
+ border:1px solid #9298a0;
+ border-radius:3px;
+ padding:1px 5px;
+ display:inline-block;
+ line-height:1.35;
+ text-decoration:none;
+}
+.profile-link.owner-name:hover{
+ color:#111!important;
+ background:#d5d7da;
+ text-decoration:underline;
+ text-underline-offset:2px;
+}
+.profile-title .owner-name-heading{
+ display:inline-block;
+ margin:0 0 8px;
+ padding:2px 7px;
+ border:1px solid #9298a0;
+ border-radius:3px;
+ background:#c8cbd0;
+ color:#111!important;
+ line-height:1.25;
+}
