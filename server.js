@@ -38,7 +38,7 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '32kb' }));
 
-const PG_CA_CERT_PEM = String(process.env.PG_CA_CERT_PEM || '').replace(/\\r\\n/g, '\\n').trim();
+const PG_CA_CERT_PEM = String(process.env.PG_CA_CERT_PEM || '').replace(/\r\n/g, '\n').trim();
 const postgresSSL = PG_CA_CERT_PEM
   ? { ca: PG_CA_CERT_PEM, rejectUnauthorized: true }
   : { rejectUnauthorized: false };
