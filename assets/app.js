@@ -253,8 +253,11 @@ function topicPage(){
  const backUrl=category?sectionUrl(category):'forum.html',backLabel=category?category.name:'Все разделы';
  const replies=topic.replies.length?topic.replies.map(reply=>{
   const author=userByLogin(reply.author);
-  const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
-  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+formatReplyBody(reply.body,!!author&&roleAtLeast(author.role,'senior_admin'))+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
+  const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-reply-to="'+esc(reply.id)+'" title="Ответить на сообщение" aria-label="Ответить на сообщение">'+svgIcon('reply')+'</button><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
+  const replyReference=reply.replyToId
+   ? '<button class="reply-reference" type="button" data-goto-reply="'+esc(reply.replyToId)+'"><span class="reply-reference-label">Ответ на сообщение · '+esc(reply.replyToAuthor||'пользователь')+'</span><span class="reply-reference-text">'+esc(String(reply.replyToBody||'').replace(/\\s+/g,' ').slice(0,180))+'</span></button>'
+   : '';
+  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div>'+replyReference+'<p class="reply-body">'+formatReplyBody(reply.body,!!author&&roleAtLeast(author.role,'senior_admin'))+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
  }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
@@ -263,7 +266,7 @@ function topicPage(){
  if(topic.locked)replyArea='<div class="notice warning">Тема на рассмотрении. Оставлять новые ответы временно нельзя. Ожидайте: тема будет разблокирована администратором или основателем.</div>';
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
- else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><div class="reply-media-tools"><input id="replyMediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden><button class="reply-media-pick" id="chooseReplyMedia" type="button">＋ Добавить изображения / GIF</button><button class="reply-media-clear" id="clearReplyMedia" type="button" hidden>Очистить</button><span class="topic-meta">До 3 файлов, каждый не более 5 МБ. JPEG, PNG, WebP, GIF.</span></div><div class="reply-media-previews" id="replyMediaPreviews"></div><div class="reply-media-error danger" id="replyMediaError" role="alert"></div><button class="primary" type="submit">Отправить ответ</button></form>';
+ else replyArea='<form class="panel form" id="replyForm"><div class="reply-target-preview" id="replyTargetPreview" hidden><div class="reply-target-copy"><span>Ответ на сообщение</span><strong id="replyTargetAuthor"></strong><p id="replyTargetText"></p></div><button class="reply-target-clear" id="clearReplyTarget" type="button" title="Отменить ответ" aria-label="Отменить ответ">'+svgIcon('close')+'</button></div><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><div class="reply-media-tools"><input id="replyMediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden><button class="reply-media-pick" id="chooseReplyMedia" type="button">＋ Добавить изображения / GIF</button><button class="reply-media-clear" id="clearReplyMedia" type="button" hidden>Очистить</button><span class="topic-meta">До 3 файлов, каждый не более 5 МБ. JPEG, PNG, WebP, GIF.</span></div><div class="reply-media-previews" id="replyMediaPreviews"></div><div class="reply-media-error danger" id="replyMediaError" role="alert"></div><button class="primary" type="submit">Отправить ответ</button></form>';
  shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+profileName(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel" id="replyList">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
  $('#topicReplyMinRole')?.addEventListener('change',async e=>{
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'PATCH',body:JSON.stringify({replyMinRole:e.target.value})});location.reload()}
@@ -278,6 +281,18 @@ function topicPage(){
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'DELETE'});location.href=category?sectionUrl(category):'forum.html'}
   catch(err){alert(err.message)}
  });
+ let replyToId=null;
+ const replyTargetPreview=$('#replyTargetPreview');
+ const replyTargetAuthor=$('#replyTargetAuthor');
+ const replyTargetText=$('#replyTargetText');
+ const replyTextarea=$('#replyForm textarea[name="body"]');
+ const clearReplyTarget=()=>{
+  replyToId=null;
+  if(replyTargetPreview)replyTargetPreview.hidden=true;
+  if(replyTargetAuthor)replyTargetAuthor.textContent='';
+  if(replyTargetText)replyTargetText.textContent='';
+ };
+ $('#clearReplyTarget')?.addEventListener('click',clearReplyTarget);
  const mediaInput=$('#replyMediaInput');
  const mediaPreviews=$('#replyMediaPreviews');
  const mediaError=$('#replyMediaError');
@@ -334,7 +349,7 @@ function topicPage(){
   if(button)button.disabled=true;
   if(mediaError)mediaError.textContent='';
   try{
-   const created=await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body})});
+   const created=await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body,replyToId})});
    try{
     for(const file of files){
      await api('/api/replies/'+encodeURIComponent(created.id)+'/media',{
@@ -359,6 +374,32 @@ function topicPage(){
   }
  });
  $('#replyList')?.addEventListener('click',async e=>{
+  const replyToButton=e.target.closest('[data-reply-to]');
+  if(replyToButton){
+   const target=topic.replies.find(item=>item.id===replyToButton.dataset.replyTo);
+   if(!target||!replyTextarea||!replyTargetPreview)return;
+   replyToId=target.id;
+   replyTargetAuthor.textContent=target.author;
+   const excerpt=String(target.body||'').replace(/\\s+/g,' ').trim();
+   replyTargetText.textContent=excerpt.length>180?excerpt.slice(0,180)+'…':excerpt;
+   replyTargetPreview.hidden=false;
+   $('#replyForm')?.scrollIntoView({behavior:'smooth',block:'center'});
+   replyTextarea.focus({preventScroll:true});
+   return;
+  }
+
+  const referenceButton=e.target.closest('[data-goto-reply]');
+  if(referenceButton){
+   const targetCard=Array.from(document.querySelectorAll('[data-reply-id]'))
+    .find(element=>element.dataset.replyId===referenceButton.dataset.gotoReply);
+   if(targetCard){
+    targetCard.scrollIntoView({behavior:'smooth',block:'center'});
+    targetCard.classList.add('reply-highlight');
+    setTimeout(()=>targetCard.classList.remove('reply-highlight'),1400);
+   }
+   return;
+  }
+
   const copyButton=e.target.closest('[data-copy-reply]');
   if(copyButton){
    const reply=topic.replies.find(item=>item.id===copyButton.dataset.copyReply);
@@ -618,7 +659,9 @@ async function refresh(){
  for(const reply of allReplies){
   const topic=topicsById.get(reply.topicId);
   if(topic)topic.replies.push({
-   id:reply.id,authorId:reply.authorId,author:reply.author,body:reply.body,media:reply.media||[],created:reply.created
+   id:reply.id,authorId:reply.authorId,author:reply.author,body:reply.body,
+   replyToId:reply.replyToId||null,replyToAuthor:reply.replyToAuthor||null,replyToBody:reply.replyToBody||null,
+   media:reply.media||[],created:reply.created
   });
  }
  const account=await accountPromise;
