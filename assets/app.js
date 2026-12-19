@@ -103,7 +103,7 @@ function topicCard(t){
 function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
  const items=[['index.html','Разделы'],['members.html','Участники']];
- if(u)items.push([profileUrl(u),'Мой профиль','profile.html'],['account.html','Настройки аккаунта']);
+ if(u)items.push([profileUrl(u),'Мой профиль','profile.html']);
  if(u?.role==='owner')items.push(['owner.html','Панель основателя']);
  else if(isStaff())items.push(['admin.html','Администрирование']);
  const links=items.map(x=>'<a href="'+x[0]+'" class="'+(page===(x[2]||x[0])?'active':'')+'">'+x[1]+'</a>').join('');
@@ -206,26 +206,29 @@ function profile(){
   shell('<section class="content"><div class="panel">'+empty('Профиль не найден','Возможно, аккаунт был удалён или ссылка устарела.')+'<div style="text-align:center"><a class="btn primary" href="members.html">К участникам</a></div></div></section>');
   return;
  }
+ const ownProfile=me?.id===user.id;
  const ownTopics=db.topics.filter(topic=>topic.author===user.login).sort((a,b)=>b.created-a.created);
  const ownReplies=db.topics.flatMap(topic=>(topic.replies||[]).filter(reply=>reply.author===user.login).map(reply=>({topic,reply}))).sort((a,b)=>b.reply.created-a.reply.created);
  const recentReplies=ownReplies.slice(0,5).map(({topic,reply})=>'<article class="topic-row"><div class="topic-main"><div class="topic-copy"><h3 class="topic-title-line"><a href="'+topicUrl(topic)+'">'+esc(topic.title)+'</a></h3><p class="topic-meta">'+dateTime(reply.created)+'</p><p class="profile-reply-preview">'+esc(reply.body)+'</p></div></div></article>').join('');
  const ownTopicCards=ownTopics.map(topicCard).join('');
- const settingsLink=me?.id===user.id?'<a class="btn" href="account.html">Настройки аккаунта</a>':'';
- shell('<section class="content"><a class="topic-meta section-back" href="members.html">'+svgIcon('back')+' Все участники</a><section class="panel profile-header"><div class="profile-identity">'+profileAvatar(user,'avatar-large')+'<div class="profile-title"><h1 class="page-title">'+esc(user.login)+'</h1>'+badge(user.role)+'<p class="topic-meta">На форуме с '+date(user.joined)+'</p></div></div>'+settingsLink+'</section><div class="stats profile-stats"><div class="stat"><div><b>'+ownTopics.length+'</b><span>Создано тем</span></div></div><div class="stat"><div><b>'+ownReplies.length+'</b><span>Ответов</span></div></div><div class="stat"><div><b>'+date(user.joined)+'</b><span>Дата регистрации</span></div></div></div><div class="section-head"><div><h2>Темы пользователя</h2><p>Публикации, созданные этим участником.</p></div></div><section class="panel topic-list">'+(ownTopicCards||empty('Тем пока нет','Пользователь ещё не создавал темы.'))+'</section><div class="section-head"><div><h2>Последние ответы</h2><p>Недавняя активность в обсуждениях.</p></div></div><section class="panel topic-list">'+(recentReplies||empty('Ответов пока нет','Пользователь ещё не оставлял ответы.'))+'</section></section>');
-}
-function account(){
- if(!me){location.href='login.html';return}
- const protectedFounder=me.role==='owner';
- const controls=protectedFounder?'<div class="notice warning">Аккаунт основателя защищён. Его нельзя удалить через настройки форума.</div>':'<section class="panel reply-settings"><h2>Удалить аккаунт</h2><p class="page-lead">Удаление необратимо. Твои темы и ответы останутся на форуме, но имя автора будет заменено на «Удалённый пользователь».</p><form class="form" id="deleteAccountForm"><label class="label">Подтверди пароль<input class="field" type="password" name="password" required autocomplete="current-password"></label><div id="deleteAccountError" class="danger" role="alert"></div><button class="danger" type="submit">Удалить мой аккаунт</button></form></section>';
- shell('<section class="content"><div class="eyebrow">НАСТРОЙКИ ПРОФИЛЯ</div><h1 class="page-title">Мой аккаунт</h1><section class="panel"><div class="userline"><span class="avatar">'+letter(me.login)+'</span><div><b>'+esc(me.login)+'</b><div style="margin-top:7px">'+badge(me.role)+'</div></div></div></section>'+controls+'</section>');
+ const ownControls=!ownProfile?'':user.role==='owner'
+  ?'<section class="panel reply-settings profile-account-controls"><h2>Управление аккаунтом</h2><div class="notice warning">Аккаунт основателя защищён. Его нельзя удалить.</div></section>'
+  :'<section class="panel reply-settings profile-account-controls"><h2>Удалить аккаунт</h2><p class="page-lead">Удаление необратимо. Твои темы и ответы останутся на форуме, но имя автора будет заменено на «Удалённый пользователь».</p><form class="form" id="deleteAccountForm"><label class="label">Подтверди пароль<input class="field" type="password" name="password" required autocomplete="current-password"></label><div id="deleteAccountError" class="danger" role="alert"></div><button class="danger" type="submit">Удалить мой аккаунт</button></form></section>';
+ shell('<section class="content"><a class="topic-meta section-back" href="members.html">'+svgIcon('back')+' Все участники</a><section class="panel profile-header"><div class="profile-identity">'+profileAvatar(user,'avatar-large')+'<div class="profile-title"><h1 class="page-title">'+esc(user.login)+'</h1>'+badge(user.role)+'<p class="topic-meta">На форуме с '+date(user.joined)+'</p></div></div></section><div class="stats profile-stats"><div class="stat"><div><b>'+ownTopics.length+'</b><span>Создано тем</span></div></div><div class="stat"><div><b>'+ownReplies.length+'</b><span>Ответов</span></div></div><div class="stat"><div><b>'+date(user.joined)+'</b><span>Дата регистрации</span></div></div></div><div class="section-head"><div><h2>Темы пользователя</h2><p>Публикации, созданные этим участником.</p></div></div><section class="panel topic-list">'+(ownTopicCards||empty('Тем пока нет','Пользователь ещё не создавал темы.'))+'</section><div class="section-head"><div><h2>Последние ответы</h2><p>Недавняя активность в обсуждениях.</p></div></div><section class="panel topic-list">'+(recentReplies||empty('Ответов пока нет','Пользователь ещё не оставлял ответы.'))+'</section>'+ownControls+'</section>');
  $('#deleteAccountForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
   const form=e.currentTarget,error=$('#deleteAccountError');
   if(!confirm('Удалить аккаунт без возможности восстановления? Твои темы и ответы сохранятся анонимно.'))return;
   error.textContent='';
+  const submitButton=form.querySelector('button[type="submit"]');
+  submitButton.disabled=true;
   try{await api('/api/account/delete',{method:'POST',body:JSON.stringify({password:form.elements.password.value})});location.href='index.html'}
-  catch(err){error.textContent=err.message}
+  catch(err){error.textContent=err.message;submitButton.disabled=false}
  });
+}
+function account(){
+ if(!me){location.href='login.html';return}
+ location.replace(profileUrl(me));
 }
 function login(){
  shell('<section class="content"><div class="panel auth-card"><div class="eyebrow">РАДЫ ВАС ВИДЕТЬ</div><h1 class="page-title">Ваш аккаунт</h1><p class="page-lead">Войдите, чтобы участвовать в обсуждениях, или создайте новый аккаунт.</p><div id="authContent"><div class="notice">Проверяем состояние форума...</div></div></div></section>');
