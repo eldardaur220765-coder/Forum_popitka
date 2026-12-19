@@ -39,12 +39,20 @@ app.use(helmet({
 app.use(express.json({ limit: '32kb' }));
 
 const PG_CA_CERT_PEM = String(process.env.PG_CA_CERT_PEM || '').replace(/\r\n/g, '\n').trim();
-const postgresSSL = PG_CA_CERT_PEM
-  ? { ca: PG_CA_CERT_PEM, rejectUnauthorized: true }
-  : { rejectUnauthorized: false };
 if (!PG_CA_CERT_PEM) {
-  console.warn('PostgreSQL TLS certificate verification remains disabled: set PG_CA_CERT_PEM to the Postgres service root.crt to enable strict verification.');
+  console.error('PG_CA_CERT_PEM is required. PostgreSQL certificate verification will not be disabled.');
+  process.exit(1);
 }
+let postgresCaCertificate;
+try {
+  postgresCaCertificate = new crypto.X509Certificate(PG_CA_CERT_PEM);
+  if (!postgresCaCertificate.ca) throw new Error('The configured certificate is not a CA certificate.');
+  if (Date.parse(postgresCaCertificate.validTo) <= Date.now()) throw new Error('The configured CA certificate has expired.');
+} catch (error) {
+  console.error('PG_CA_CERT_PEM is invalid:', error.message);
+  process.exit(1);
+}
+const postgresSSL = { ca: PG_CA_CERT_PEM, rejectUnauthorized: true };
 
 // Remove URL-level SSL parameters so pg-connection-string cannot override
 // the explicitly pinned CA object passed below.
@@ -977,40 +985,6 @@ initDatabase().then(async () => {
     cleanupExpiredLimitRecords().catch(error => console.error('Scheduled limit cleanup failed:', error));
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
-  try {
-    const diagnosticClient = await pool.connect();
-    try {
-      const peer = diagnosticClient.connection?.stream?.getPeerCertificate?.(true);
-      const chain = [];
-      const seen = new Set();
-      let certificate = peer;
-      while (certificate?.raw && certificate.fingerprint256 && !seen.has(certificate.fingerprint256)) {
-        seen.add(certificate.fingerprint256);
-        const base64 = Buffer.from(certificate.raw).toString('base64');
-        const pem = '-----BEGIN CERTIFICATE-----\\n' +
-          (base64.match(/.{1,64}/g) || []).join('\\n') +
-          '\\n-----END CERTIFICATE-----';
-        chain.push({
-          fingerprint256: certificate.fingerprint256,
-          subject: certificate.subject,
-          issuer: certificate.issuer,
-          pem
-        });
-        const issuer = certificate.issuerCertificate;
-        if (!issuer || issuer === certificate) break;
-        certificate = issuer;
-      }
-      if (chain.length) {
-        console.info('FORUM_POSTGRES_TLS_CHAIN_B64=' + Buffer.from(JSON.stringify(chain), 'utf8').toString('base64'));
-      } else {
-        console.warn('Temporary Postgres TLS certificate-chain inspection returned no peer certificate.');
-      }
-    } finally {
-      diagnosticClient.release();
-    }
-  } catch (error) {
-    console.warn('Temporary Postgres TLS certificate-chain inspection skipped:', error.message);
-  }
   app.listen(PORT, '0.0.0.0', () => console.log('Forum server listening on port ' + PORT));
 }).catch(error => {
   console.error('Database initialization failed:', error);
