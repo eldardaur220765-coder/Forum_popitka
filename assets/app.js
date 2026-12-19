@@ -287,8 +287,11 @@ function topicPage(){
  $('#chooseReplyMedia')?.addEventListener('click',()=>mediaInput?.click());
  clearMediaButton?.addEventListener('click',clearSelectedMedia);
  mediaInput?.addEventListener('change',()=>{
-  clearSelectedMedia();
   const files=Array.from(mediaInput.files||[]);
+  releasePreviewUrls();
+  if(mediaPreviews)mediaPreviews.innerHTML='';
+  if(mediaError)mediaError.textContent='';
+  if(clearMediaButton)clearMediaButton.hidden=true;
   const accepted=['image/jpeg','image/png','image/webp','image/gif'];
   if(files.length>3){
    mediaError.textContent='К одному ответу можно прикрепить не более 3 файлов.';
