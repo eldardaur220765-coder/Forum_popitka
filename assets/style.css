@@ -557,3 +557,36 @@ body>.footer{margin-top:auto;flex:0 0 auto}
  color:#111!important;
  line-height:1.25;
 }
+
+
+/* Nickname text follows the same role color as its badge. Founder styling stays unchanged. */
+.profile-link.role-name-proprietor,
+.profile-title .page-title.role-name-proprietor{color:#d9cba8!important}
+.profile-link.role-name-deputy_founder,
+.profile-title .page-title.role-name-deputy_founder{color:#e1d7bc!important}
+.profile-link.role-name-chief_admin,
+.profile-title .page-title.role-name-chief_admin{color:#c9c0d8!important}
+.profile-link.role-name-deputy_chief_admin,
+.profile-title .page-title.role-name-deputy_chief_admin{color:#d5cde2!important}
+.profile-link.role-name-curator,
+.profile-title .page-title.role-name-curator{color:#c4d0d2!important}
+.profile-link.role-name-senior_admin,
+.profile-title .page-title.role-name-senior_admin{color:#cbb6ae!important}
+.profile-link.role-name-admin,
+.profile-title .page-title.role-name-admin{color:#d7c4bc!important}
+.profile-link.role-name-junior_admin,
+.profile-title .page-title.role-name-junior_admin{color:#e0d2c9!important}
+.profile-link.role-name-senior_moderator,
+.profile-title .page-title.role-name-senior_moderator{color:#bdcbd8!important}
+.profile-link.role-name-moderator,
+.profile-title .page-title.role-name-moderator{color:#cbd6df!important}
+.profile-link.role-name-junior_moderator,
+.profile-title .page-title.role-name-junior_moderator{color:#d7e0e5!important}
+.profile-link.role-name-senior_supervisor,
+.profile-title .page-title.role-name-senior_supervisor{color:#becdc3!important}
+.profile-link.role-name-supervisor,
+.profile-title .page-title.role-name-supervisor{color:#cbd8d0!important}
+.profile-link.role-name-junior_supervisor,
+.profile-title .page-title.role-name-junior_supervisor{color:#d6e0d9!important}
+.profile-link.role-name-user,
+.profile-title .page-title.role-name-user{color:#c3c8cf!important}
