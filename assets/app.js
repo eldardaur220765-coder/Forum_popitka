@@ -255,7 +255,7 @@ function topicPage(){
   const author=userByLogin(reply.author);
   const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-reply-to="'+esc(reply.id)+'" title="Ответить на сообщение" aria-label="Ответить на сообщение">'+svgIcon('reply')+'</button><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
   const replyReference=reply.replyToId
-   ? '<button class="reply-reference" type="button" data-goto-reply="'+esc(reply.replyToId)+'"><span class="reply-reference-label">Ответ на сообщение · '+esc(reply.replyToAuthor||'пользователь')+'</span><span class="reply-reference-text">'+esc(String(reply.replyToBody||'').replace(/\\s+/g,' ').slice(0,180))+'</span></button>'
+   ? '<button class="reply-reference" type="button" data-goto-reply="'+esc(reply.replyToId)+'"><span class="reply-reference-label">Ответ на сообщение · '+esc(reply.replyToAuthor||'пользователь')+'</span><span class="reply-reference-text">'+esc(String(reply.replyToBody||'').replace(/\s+/g,' ').slice(0,180))+'</span></button>'
    : '';
   return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div>'+replyReference+'<p class="reply-body">'+formatReplyBody(reply.body,!!author&&roleAtLeast(author.role,'senior_admin'))+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
  }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
@@ -380,7 +380,7 @@ function topicPage(){
    if(!target||!replyTextarea||!replyTargetPreview)return;
    replyToId=target.id;
    replyTargetAuthor.textContent=target.author;
-   const excerpt=String(target.body||'').replace(/\\s+/g,' ').trim();
+   const excerpt=String(target.body||'').replace(/\s+/g,' ').trim();
    replyTargetText.textContent=excerpt.length>180?excerpt.slice(0,180)+'…':excerpt;
    replyTargetPreview.hidden=false;
    $('#replyForm')?.scrollIntoView({behavior:'smooth',block:'center'});
