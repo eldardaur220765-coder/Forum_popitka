@@ -211,7 +211,7 @@ function topicPage(){
  if(topic.locked)replyArea='<div class="notice warning">Тема на рассмотрении. Оставлять новые ответы временно нельзя. Ожидайте: тема будет разблокирована администратором или основателем.</div>';
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
- else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary">Отправить ответ</button></form>';
+ else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary" type="submit">Отправить ответ</button></form>';
  shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+profileName(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel" id="replyList">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
  $('#topicReplyMinRole')?.addEventListener('change',async e=>{
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'PATCH',body:JSON.stringify({replyMinRole:e.target.value})});location.reload()}
@@ -228,10 +228,17 @@ function topicPage(){
  });
  $('#replyForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
-  const button=e.currentTarget.querySelector('button[type="submit"]');
-  button.disabled=true;
-  try{await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body:e.currentTarget.elements.body.value.trim()})});location.reload()}
-  catch(err){alert(err.message);button.disabled=false}
+  const form=e.currentTarget;
+  const button=form.querySelector('button[type="submit"]');
+  if(button)button.disabled=true;
+  try{
+   const body=form.elements.body.value.trim();
+   await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body})});
+   location.reload();
+  }catch(err){
+   alert(err.message);
+   if(button)button.disabled=false;
+  }
  });
  $('#replyList')?.addEventListener('click',async e=>{
   const copyButton=e.target.closest('[data-copy-reply]');
