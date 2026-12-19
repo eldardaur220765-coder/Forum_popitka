@@ -446,6 +446,24 @@ app.get('/api/health', asyncRoute(async (req, res) => {
   res.json({ ok: true, service: 'forum-api', database: 'connected' });
 }));
 
+app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
+  const expected = String(process.env.DB_CA_EXPORT_TOKEN || '');
+  const supplied = String(req.get('x-db-ca-export-token') || '');
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const suppliedBytes = Buffer.from(supplied, 'utf8');
+  if (!expected || expectedBytes.length !== suppliedBytes.length ||
+      !crypto.timingSafeEqual(expectedBytes, suppliedBytes)) {
+    return res.status(404).json({ error: 'Not found.' });
+  }
+  const result = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
+  const ca = String(result.rows[0]?.ca || '').trim();
+  if (!ca.startsWith('-----BEGIN CERTIFICATE-----')) {
+    return res.status(503).json({ error: 'Database CA certificate is unavailable.' });
+  }
+  res.set('Cache-Control', 'no-store, private');
+  res.type('text/plain').send(ca + '\n');
+}));
+
 app.get('/api/setup/status', asyncRoute(async (req, res) => {
   const result = await pool.query("SELECT EXISTS(SELECT 1 FROM users WHERE role='owner') AS has_owner");
   res.json({ setupNeeded: !result.rows[0].has_owner });
