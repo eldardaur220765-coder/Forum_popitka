@@ -46,8 +46,22 @@ if (!PG_CA_CERT_PEM) {
   console.warn('PostgreSQL TLS certificate verification remains disabled: set PG_CA_CERT_PEM to the Postgres service root.crt to enable strict verification.');
 }
 
+// Remove URL-level SSL parameters so pg-connection-string cannot override
+// the explicitly pinned CA object passed below.
+const DB_CONNECTION_STRING = (() => {
+  try {
+    const url = new URL(DATABASE_URL);
+    for (const key of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert']) {
+      url.searchParams.delete(key);
+    }
+    return url.toString();
+  } catch {
+    return DATABASE_URL;
+  }
+})();
+
 const pool = new Pool({
-  connectionString: DATABASE_URL,
+  connectionString: DB_CONNECTION_STRING,
   ssl: postgresSSL,
   max: 10,
   idleTimeoutMillis: 30000,
