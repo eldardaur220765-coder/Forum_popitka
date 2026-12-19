@@ -235,7 +235,9 @@ async function verifyPassword(value, storedHash) {
   if (typeof storedHash === 'string' && storedHash.startsWith(PASSWORD_HASH_PREFIX)) {
     return bcrypt.compare(passwordMaterial(value), storedHash.slice(PASSWORD_HASH_PREFIX.length));
   }
-  // Existing accounts use legacy bcrypt hashes; keep them verifiable during migration.
+  // Legacy bcrypt silently ignores bytes after byte 72. Reject ambiguous input
+  // on every endpoint (login, deletion and founder re-auth), not only at login.
+  if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') >= 72) return false;
   return bcrypt.compare(value, storedHash);
 }
 function clientIpHash(req) {
