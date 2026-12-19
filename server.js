@@ -461,7 +461,7 @@ app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
   }
   res.set('Cache-Control', 'no-store, public');
   res.type('text/plain').send(ca + '\n');
-}));;
+}));
 
 app.get('/api/setup/status', asyncRoute(async (req, res) => {
   const result = await pool.query("SELECT EXISTS(SELECT 1 FROM users WHERE role='owner') AS has_owner");
