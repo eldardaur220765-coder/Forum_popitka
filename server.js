@@ -978,15 +978,38 @@ initDatabase().then(async () => {
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
   try {
-    const caResult = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
-    const caPem = String(caResult.rows[0]?.ca || '').trim();
-    if (caPem.startsWith('-----BEGIN CERTIFICATE-----')) {
-      console.info('FORUM_POSTGRES_CA_B64=' + Buffer.from(caPem, 'utf8').toString('base64'));
-    } else {
-      console.warn('Temporary Postgres CA retrieval returned no PEM certificate.');
+    const diagnosticClient = await pool.connect();
+    try {
+      const peer = diagnosticClient.connection?.stream?.getPeerCertificate?.(true);
+      const chain = [];
+      const seen = new Set();
+      let certificate = peer;
+      while (certificate?.raw && certificate.fingerprint256 && !seen.has(certificate.fingerprint256)) {
+        seen.add(certificate.fingerprint256);
+        const base64 = Buffer.from(certificate.raw).toString('base64');
+        const pem = '-----BEGIN CERTIFICATE-----\\n' +
+          (base64.match(/.{1,64}/g) || []).join('\\n') +
+          '\\n-----END CERTIFICATE-----';
+        chain.push({
+          fingerprint256: certificate.fingerprint256,
+          subject: certificate.subject,
+          issuer: certificate.issuer,
+          pem
+        });
+        const issuer = certificate.issuerCertificate;
+        if (!issuer || issuer === certificate) break;
+        certificate = issuer;
+      }
+      if (chain.length) {
+        console.info('FORUM_POSTGRES_TLS_CHAIN_B64=' + Buffer.from(JSON.stringify(chain), 'utf8').toString('base64'));
+      } else {
+        console.warn('Temporary Postgres TLS certificate-chain inspection returned no peer certificate.');
+      }
+    } finally {
+      diagnosticClient.release();
     }
   } catch (error) {
-    console.warn('Temporary Postgres CA retrieval skipped:', error.message);
+    console.warn('Temporary Postgres TLS certificate-chain inspection skipped:', error.message);
   }
   app.listen(PORT, '0.0.0.0', () => console.log('Forum server listening on port ' + PORT));
 }).catch(error => {
