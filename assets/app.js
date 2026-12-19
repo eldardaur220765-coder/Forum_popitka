@@ -256,8 +256,34 @@ function userRow(u){
 function owner(){
  if(currentUser()?.role!=='owner'){shell('<section class="content"><div class="panel">'+empty('Нет доступа','Эта панель доступна только основателю сообщества.')+'<div style="text-align:center"><a class="btn primary" href="login.html">Войти</a></div></div></section>');return}
  const minRole=db.replyMinRole||'user';
- shell('<section class="content"><div class="eyebrow">УПРАВЛЕНИЕ СООБЩЕСТВОМ</div><h1 class="page-title">Панель основателя</h1><p class="page-lead">Управляйте ролями участников, правами ответов и порядком на форуме.</p><div class="stats"><div class="stat"><span class="stat-icon">'+svgIcon('people')+'</span><div><b>'+db.users.length+'</b><span>Всего аккаунтов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('shield')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_admin')&&u.role!=='owner').length+'</b><span>Администраторов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('star')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_moderator')&&!roleAtLeast(u.role,'junior_admin')).length+'</b><span>Модераторов</span></div></div></div><section class="panel reply-settings"><h2>Кто может оставлять ответы</h2><p class="page-lead">Выбери минимальную роль. Все роли выше неё тоже смогут отвечать.</p><label class="label" for="replyMinRole">Минимальная роль для ответа</label><select class="field" id="replyMinRole">'+roleSelectOptions(minRole,true)+'</select><div id="replySettingStatus" class="topic-meta" aria-live="polite">Текущее правило: '+esc(replyRoleName(minRole))+' и выше.</div></section><section class="panel"><div class="toolbar"><input class="field" id="memberSearch" placeholder="Найти участника..." style="max-width:360px"></div><div class="table-wrap"><table class="table"><thead><tr><th>Участник</th><th>Текущая роль</th><th>Назначить роль</th></tr></thead><tbody id="userRows">'+db.users.map(userRow).join('')+'</tbody></table></div></section></section>');
+ const resetPasswordOptions=db.users.filter(u=>u.role!=='owner').map(u=>'<option value="'+esc(u.id)+'">'+esc(u.login)+' — '+esc(replyRoleName(u.role))+'</option>').join('');
+ shell('<section class="content"><div class="eyebrow">УПРАВЛЕНИЕ СООБЩЕСТВОМ</div><h1 class="page-title">Панель основателя</h1><p class="page-lead">Управляйте ролями участников, правами ответов и порядком на форуме.</p><div class="stats"><div class="stat"><span class="stat-icon">'+svgIcon('people')+'</span><div><b>'+db.users.length+'</b><span>Всего аккаунтов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('shield')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_admin')&&u.role!=='owner').length+'</b><span>Администраторов</span></div></div><div class="stat"><span class="stat-icon">'+svgIcon('star')+'</span><div><b>'+db.users.filter(u=>roleAtLeast(u.role,'junior_moderator')&&!roleAtLeast(u.role,'junior_admin')).length+'</b><span>Модераторов</span></div></div></div><section class="panel reply-settings"><h2>Кто может оставлять ответы</h2><p class="page-lead">Выбери минимальную роль. Все роли выше неё тоже смогут отвечать.</p><label class="label" for="replyMinRole">Минимальная роль для ответа</label><select class="field" id="replyMinRole">'+roleSelectOptions(minRole,true)+'</select><div id="replySettingStatus" class="topic-meta" aria-live="polite">Текущее правило: '+esc(replyRoleName(minRole))+' и выше.</div></section><section class="panel password-reset-panel"><h2>Сброс пароля участника</h2><p class="page-lead">Для восстановления старых аккаунтов, если прежний пароль превышал ограничение bcrypt. Подтверждение текущего пароля основателя обязательно; после сброса все активные сессии участника завершатся.</p><form class="form" id="memberPasswordResetForm"><label class="label">Участник<select class="field" name="userId" required>'+ (resetPasswordOptions||'<option value="">Нет участников для сброса</option>') +'</select></label><label class="label">Текущий пароль основателя<input class="field" type="password" name="ownerPassword" minlength="10" maxlength="128" required autocomplete="current-password"></label><label class="label">Новый пароль участника<input class="field" type="password" name="newPassword" minlength="10" maxlength="128" required autocomplete="new-password"></label><div id="passwordResetStatus" class="topic-meta" role="status"></div><div id="passwordResetError" class="danger" role="alert"></div><button class="primary" type="submit">Сбросить пароль участника</button></form></section><section class="panel"><div class="toolbar"><input class="field" id="memberSearch" placeholder="Найти участника..." style="max-width:360px"></div><div class="table-wrap"><table class="table"><thead><tr><th>Участник</th><th>Текущая роль</th><th>Назначить роль</th></tr></thead><tbody id="userRows">'+db.users.map(userRow).join('')+'</tbody></table></div></section></section>');
  $('#replyMinRole').addEventListener('change',async e=>{try{await api('/api/settings/reply-min-role',{method:'PATCH',body:JSON.stringify({role:e.target.value})});db.replyMinRole=e.target.value;$('#replySettingStatus').textContent='Текущее правило: '+replyRoleName(db.replyMinRole)+' и выше.'}catch(err){alert(err.message);location.reload()}});
+ $('#memberPasswordResetForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const form=e.currentTarget;
+  const status=$('#passwordResetStatus');
+  const error=$('#passwordResetError');
+  const button=form.querySelector('button[type="submit"]');
+  const userId=form.elements.userId.value;
+  if(!userId){error.textContent='Выберите участника.';return}
+  error.textContent='';
+  status.textContent='';
+  button.disabled=true;
+  try{
+   await api('/api/users/'+encodeURIComponent(userId)+'/password',{
+    method:'PATCH',
+    body:JSON.stringify({
+     ownerPassword:form.elements.ownerPassword.value,
+     newPassword:form.elements.newPassword.value
+    })
+   });
+   form.elements.ownerPassword.value='';
+   form.elements.newPassword.value='';
+   status.textContent='Пароль обновлён. Все активные сессии участника завершены.';
+  }catch(err){error.textContent=err.message}
+  finally{button.disabled=false}
+ });
  const draw=()=>{const q=$('#memberSearch').value.toLocaleLowerCase('ru');$('#userRows').innerHTML=db.users.filter(u=>u.login.toLocaleLowerCase('ru').includes(q)).map(userRow).join('')};
  $('#memberSearch').addEventListener('input',draw);
  $('#userRows').addEventListener('change',async e=>{if(!e.target.matches('select[data-user]'))return;try{await api('/api/users/'+encodeURIComponent(e.target.dataset.user)+'/role',{method:'PATCH',body:JSON.stringify({role:e.target.value})});await refresh();draw()}catch(err){alert(err.message);draw()}});
