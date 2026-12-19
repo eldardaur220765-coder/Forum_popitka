@@ -160,6 +160,15 @@ async function initDatabase() {
       body TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS reply_attachments (
+      id TEXT PRIMARY KEY,
+      reply_id TEXT NOT NULL REFERENCES replies(id) ON DELETE CASCADE,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg','image/png','image/webp','image/gif')),
+      size_bytes INTEGER NOT NULL CHECK (size_bytes BETWEEN 1 AND 5242880),
+      data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS reply_attachments_reply_created_idx ON reply_attachments(reply_id,created_at ASC);
     CREATE INDEX IF NOT EXISTS topics_category_created_idx ON topics(category_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS replies_topic_created_idx ON replies(topic_id, created_at ASC);
     CREATE INDEX IF NOT EXISTS users_role_idx ON users(role);
@@ -739,6 +748,75 @@ app.put('/api/me/avatar', requireAuth, express.raw({ type: 'image/jpeg', limit: 
   if (!result.rowCount) return res.status(404).json({ error: 'Аккаунт не найден.' });
   res.json({ user: publicUser(result.rows[0]) });
 }));
+
+const REPLY_IMAGE_TYPES = ['image/jpeg','image/png','image/webp','image/gif'];
+const MAX_REPLY_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_REPLY_IMAGES = 3;
+
+function validReplyImage(data, mimeType) {
+  if (!Buffer.isBuffer(data) || data.length < 12 || data.length > MAX_REPLY_IMAGE_BYTES) return false;
+  if (mimeType === 'image/jpeg') return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  if (mimeType === 'image/png') return data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (mimeType === 'image/gif') return data.subarray(0,6).toString('ascii') === 'GIF87a' || data.subarray(0,6).toString('ascii') === 'GIF89a';
+  if (mimeType === 'image/webp') return data.subarray(0,4).toString('ascii') === 'RIFF' && data.subarray(8,12).toString('ascii') === 'WEBP';
+  return false;
+}
+
+app.get('/api/reply-media/:id', asyncRoute(async (req, res) => {
+  const result = await pool.query('SELECT mime_type,data FROM reply_attachments WHERE id=$1', [req.params.id]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Изображение не найдено.' });
+  res.set('Content-Type', result.rows[0].mime_type);
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.send(result.rows[0].data);
+}));
+
+app.post('/api/replies/:id/media', requireAuth,
+  express.raw({ type: REPLY_IMAGE_TYPES, limit: '5mb' }),
+  asyncRoute(async (req, res) => {
+    const mimeType = String(req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (!REPLY_IMAGE_TYPES.includes(mimeType)) {
+      return res.status(415).json({ error: 'Поддерживаются только JPEG, PNG, WebP и GIF.' });
+    }
+    const image = req.body;
+    if (!validReplyImage(image, mimeType)) {
+      return res.status(400).json({ error: 'Файл не является корректным изображением или превышает 5 МБ.' });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const ownedReply = await client.query(
+        'SELECT id FROM replies WHERE id=$1 AND author_id=$2 FOR UPDATE',
+        [req.params.id, req.user.id]
+      );
+      if (!ownedReply.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Ответ не найден или вы не являетесь его автором.' });
+      }
+      const count = await client.query(
+        'SELECT COUNT(*)::int AS total FROM reply_attachments WHERE reply_id=$1',
+        [req.params.id]
+      );
+      if (count.rows[0].total >= MAX_REPLY_IMAGES) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'К одному ответу можно прикрепить не более 3 изображений.' });
+      }
+      const id = crypto.randomUUID();
+      await client.query(
+        'INSERT INTO reply_attachments(id,reply_id,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5)',
+        [id, req.params.id, mimeType, image.length, image]
+      );
+      await client.query('COMMIT');
+      res.status(201).json({ media: { id, url: '/api/reply-media/' + id, mimeType } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  })
+);
 app.get('/api/state', asyncRoute(async (req, res) => {
   const retryAfter = await claimStateReadLimit(req, 120, 60000);
   if (retryAfter) {
@@ -771,6 +849,21 @@ app.get('/api/state', asyncRoute(async (req, res) => {
       ORDER BY r.created_at ASC,r.id ASC LIMIT $1 OFFSET $2`, offsets.replies, 250),
     pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
   ]);
+  const mediaRows = replies.rows.length
+    ? await pool.query(
+        'SELECT id,reply_id,mime_type FROM reply_attachments WHERE reply_id=ANY($1::text[]) ORDER BY created_at ASC,id ASC',
+        [replies.rows.map(row => row.id)]
+      )
+    : { rows: [] };
+  const mediaByReply = new Map();
+  for (const media of mediaRows.rows) {
+    if (!mediaByReply.has(media.reply_id)) mediaByReply.set(media.reply_id, []);
+    mediaByReply.get(media.reply_id).push({
+      id: media.id,
+      url: '/api/reply-media/' + media.id,
+      mimeType: media.mime_type
+    });
+  }
 
   res.json({
     user: null,
@@ -783,6 +876,7 @@ app.get('/api/state', asyncRoute(async (req, res) => {
     })),
     replies: replies.rows.map(row => ({
       id: row.id, topicId: row.topic_id, authorId: row.author_id, author: row.author, body: row.body,
+      media: mediaByReply.get(row.id) || [],
       created: new Date(row.created_at).getTime()
     })),
     pagination: {
@@ -893,12 +987,13 @@ app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => 
         error: 'Отправлять ответы можно не чаще одного раза в 8 секунд. Повторите через ' + retryAfter + ' сек.'
       });
     }
+    const replyId = crypto.randomUUID();
     await client.query(
       'INSERT INTO replies(id,topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4,$5)',
-      [crypto.randomUUID(), req.params.id, req.user.id, req.user.login, body]
+      [replyId, req.params.id, req.user.id, req.user.login, body]
     );
     await client.query('COMMIT');
-    res.status(201).json({ ok: true });
+    res.status(201).json({ id: replyId });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
