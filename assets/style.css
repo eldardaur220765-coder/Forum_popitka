@@ -480,3 +480,10 @@ body>.footer{margin-top:auto;flex:0 0 auto}
  .profile-header>.btn{width:100%}
  .profile-stats .stat b{font-size:17px}
 }
+
+/* User-uploaded profile avatars */
+.avatar{display:inline-flex;align-items:center;justify-content:center;overflow:hidden;padding:0;line-height:1}
+.avatar.has-image{background:#24272c;color:transparent}
+.avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.profile-avatar-controls .form{margin-top:12px}
+.profile-avatar-controls input[type=file]{display:block;width:100%;max-width:100%;min-height:48px;padding:8px;font-size:12px}
