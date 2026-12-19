@@ -158,6 +158,7 @@ async function initDatabase() {
       author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       author_name TEXT NOT NULL DEFAULT 'Удалённый пользователь',
       body TEXT NOT NULL,
+      reply_to_id TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE TABLE IF NOT EXISTS reply_attachments (
@@ -217,6 +218,18 @@ async function initDatabase() {
     ALTER TABLE replies DROP CONSTRAINT IF EXISTS replies_author_id_fkey;
     ALTER TABLE replies ADD CONSTRAINT replies_author_id_fkey
       FOREIGN KEY(author_id) REFERENCES users(id) ON DELETE SET NULL;
+
+    ALTER TABLE replies ADD COLUMN IF NOT EXISTS reply_to_id TEXT;
+    DO $
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname='replies_reply_to_id_fkey'
+      ) THEN
+        ALTER TABLE replies ADD CONSTRAINT replies_reply_to_id_fkey
+          FOREIGN KEY(reply_to_id) REFERENCES replies(id) ON DELETE SET NULL;
+      END IF;
+    END $;
+    CREATE INDEX IF NOT EXISTS replies_reply_to_idx ON replies(reply_to_id);
   `);
 }
 
@@ -843,9 +856,12 @@ app.get('/api/state', asyncRoute(async (req, res) => {
       t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
       FROM topics t JOIN categories c ON c.id=t.category_id LEFT JOIN users u ON u.id=t.author_id
       ORDER BY t.created_at DESC,t.id DESC LIMIT $1 OFFSET $2`, offsets.topics, 100),
-    readPage(`SELECT r.id,r.topic_id,r.author_id,r.body,r.created_at,
-      COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author
-      FROM replies r LEFT JOIN users u ON u.id=r.author_id
+    readPage(`SELECT r.id,r.topic_id,r.author_id,r.body,r.created_at,r.reply_to_id,
+      COALESCE(r.author_name,u.login,'Удалённый пользователь') AS author,
+      parent.author_name AS reply_to_author,parent.body AS reply_to_body
+      FROM replies r
+      LEFT JOIN users u ON u.id=r.author_id
+      LEFT JOIN replies parent ON parent.id=r.reply_to_id
       ORDER BY r.created_at ASC,r.id ASC LIMIT $1 OFFSET $2`, offsets.replies, 250),
     pool.query("SELECT value FROM forum_settings WHERE key='replyMinRole'")
   ]);
@@ -876,6 +892,9 @@ app.get('/api/state', asyncRoute(async (req, res) => {
     })),
     replies: replies.rows.map(row => ({
       id: row.id, topicId: row.topic_id, authorId: row.author_id, author: row.author, body: row.body,
+      replyToId: row.reply_to_id,
+      replyToAuthor: row.reply_to_author || null,
+      replyToBody: row.reply_to_body || null,
       media: mediaByReply.get(row.id) || [],
       created: new Date(row.created_at).getTime()
     })),
@@ -987,10 +1006,28 @@ app.post('/api/topics/:id/replies', requireAuth, asyncRoute(async (req, res) => 
         error: 'Отправлять ответы можно не чаще одного раза в 8 секунд. Повторите через ' + retryAfter + ' сек.'
       });
     }
+    const replyToId = req.body?.replyToId == null || req.body.replyToId === ''
+      ? null
+      : String(req.body.replyToId).trim();
+    if (replyToId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replyToId)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Некорректная ссылка на сообщение.' });
+    }
+    if (replyToId) {
+      const parentReply = await client.query(
+        'SELECT id,topic_id FROM replies WHERE id=$1 FOR KEY SHARE',
+        [replyToId]
+      );
+      if (!parentReply.rowCount || parentReply.rows[0].topic_id !== req.params.id) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Сообщение, на которое вы отвечаете, не найдено в этой теме.' });
+      }
+    }
+
     const replyId = crypto.randomUUID();
     await client.query(
-      'INSERT INTO replies(id,topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4,$5)',
-      [replyId, req.params.id, req.user.id, req.user.login, body]
+      'INSERT INTO replies(id,topic_id,author_id,author_name,body,reply_to_id) VALUES($1,$2,$3,$4,$5,$6)',
+      [replyId, req.params.id, req.user.id, req.user.login, body, replyToId]
     );
     await client.query('COMMIT');
     res.status(201).json({ id: replyId });
