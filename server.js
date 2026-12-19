@@ -220,15 +220,9 @@ async function initDatabase() {
       FOREIGN KEY(author_id) REFERENCES users(id) ON DELETE SET NULL;
 
     ALTER TABLE replies ADD COLUMN IF NOT EXISTS reply_to_id TEXT;
-    DO $
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname='replies_reply_to_id_fkey'
-      ) THEN
-        ALTER TABLE replies ADD CONSTRAINT replies_reply_to_id_fkey
-          FOREIGN KEY(reply_to_id) REFERENCES replies(id) ON DELETE SET NULL;
-      END IF;
-    END $;
+    ALTER TABLE replies DROP CONSTRAINT IF EXISTS replies_reply_to_id_fkey;
+    ALTER TABLE replies ADD CONSTRAINT replies_reply_to_id_fkey
+      FOREIGN KEY(reply_to_id) REFERENCES replies(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS replies_reply_to_idx ON replies(reply_to_id);
   `);
 }
