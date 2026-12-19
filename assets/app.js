@@ -64,6 +64,38 @@ async function copyText(value){
  try{copied=document.execCommand('copy')}finally{field.remove()}
  if(!copied)throw new Error('Не удалось скопировать текст. Проверьте разрешение браузера.');
 }
+function showConfirmModal({title,message,confirmText='Удалить'}={}){
+ return new Promise(resolve=>{
+  const overlay=document.createElement('div');
+  overlay.className='app-modal-overlay';
+  overlay.innerHTML='<section class="app-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage" tabindex="-1"><div class="app-confirm-heading"><span class="app-confirm-icon">'+svgIcon('trash')+'</span><div><h2 id="appConfirmTitle">'+esc(title||'Подтвердите действие')+'</h2><p id="appConfirmMessage">'+esc(message||'Вы уверены, что хотите продолжить?')+'</p></div></div><div class="app-confirm-actions"><button class="app-modal-cancel" type="button">Отмена</button><button class="app-modal-delete" type="button">'+esc(confirmText)+'</button></div></section>';
+  document.body.appendChild(overlay);
+  const dialog=overlay.querySelector('.app-confirm-modal');
+  const cancelButton=overlay.querySelector('.app-modal-cancel');
+  const confirmButton=overlay.querySelector('.app-modal-delete');
+  let finished=false;
+  const finish=value=>{
+   if(finished)return;
+   finished=true;
+   document.removeEventListener('keydown',onKeydown);
+   overlay.remove();
+   resolve(value);
+  };
+  const onKeydown=event=>{
+   if(event.key==='Escape'){event.preventDefault();finish(false);return}
+   if(event.key!=='Tab')return;
+   const controls=[cancelButton,confirmButton];
+   const first=controls[0],last=controls[controls.length-1];
+   if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+   else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+  };
+  cancelButton.addEventListener('click',()=>finish(false));
+  confirmButton.addEventListener('click',()=>finish(true));
+  overlay.addEventListener('click',event=>{if(event.target===overlay)finish(false)});
+  document.addEventListener('keydown',onKeydown);
+  cancelButton.focus();
+ });
+}
 let db={users:[],categories:[],topics:[],replyMinRole:'user'};
 let me=null;
 function currentUser(){return me}
@@ -281,7 +313,12 @@ function topicPage(){
   if(!deleteButton)return;
   const reply=topic.replies.find(item=>item.id===deleteButton.dataset.deleteReply);
   if(!reply||!canManageReply(reply))return;
-  if(!confirm('Удалить свой ответ?'))return;
+  const confirmed=await showConfirmModal({
+   title:'Удалить ответ?',
+   message:'Вы уверены, что хотите удалить этот ответ? Это действие нельзя отменить.',
+   confirmText:'Удалить'
+  });
+  if(!confirmed)return;
   deleteButton.disabled=true;
   try{
    await api('/api/replies/'+encodeURIComponent(reply.id),{method:'DELETE'});
