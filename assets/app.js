@@ -278,8 +278,56 @@ function admin(){
  });
 }
 async function refresh(){
- const [state,account]=await Promise.all([api('/api/state'),api('/api/me')]);
- db=state;me=account.user;
+ const accountPromise=api('/api/me');
+ const merged={users:[],categories:[],topics:[],replyMinRole:'user'};
+ const allReplies=[];
+ const resources={
+  users:{offset:0,offsetParam:'usersOffset',skipParam:'skipUsers'},
+  categories:{offset:0,offsetParam:'categoriesOffset',skipParam:'skipCategories'},
+  topics:{offset:0,offsetParam:'topicsOffset',skipParam:'skipTopics'},
+  replies:{offset:0,offsetParam:'repliesOffset',skipParam:'skipReplies'}
+ };
+
+ let finished=false;
+ for(let page=0;page<10000;page++){
+  const query=new URLSearchParams();
+  for(const [name,state] of Object.entries(resources)){
+   if(state.offset===null)query.set(state.skipParam,'1');
+   else query.set(state.offsetParam,String(state.offset));
+  }
+  const state=await api('/api/state?'+query.toString());
+  if(page===0)merged.replyMinRole=state.replyMinRole||'user';
+
+  for(const name of ['users','categories','topics','replies']){
+   const rows=Array.isArray(state[name])?state[name]:[];
+   if(name==='replies')allReplies.push(...rows);
+   else merged[name].push(...rows);
+   if(state.pagination?.[name]?.hasMore){
+    if(rows.length===0)throw new Error('Сервер вернул пустую страницу с признаком продолжения.');
+    resources[name].offset+=rows.length;
+   }else{
+    resources[name].offset=null;
+   }
+  }
+
+  finished=Object.values(resources).every(resource=>resource.offset===null);
+  if(finished)break;
+ }
+ if(!finished)throw new Error('Слишком много страниц данных. Обратитесь к администратору форума.');
+
+ const topicsById=new Map(merged.topics.map(topic=>{
+  topic.replies=[];
+  return [topic.id,topic];
+ }));
+ for(const reply of allReplies){
+  const topic=topicsById.get(reply.topicId);
+  if(topic)topic.replies.push({
+   id:reply.id,author:reply.author,body:reply.body,created:reply.created
+  });
+ }
+ const account=await accountPromise;
+ db=merged;
+ me=account.user;
 }
 async function boot(){
  try{
@@ -296,7 +344,8 @@ async function boot(){
   else if(page==='profile.html')profile();
   else home();
  }catch(error){
-  document.body.innerHTML='<main class="wrap content"><section class="panel"><h1 class="page-title">Не удалось подключиться к серверу</h1><p class="page-lead">'+esc(error.message)+'</p><button class="primary" onclick="location.reload()">Повторить</button></section></main>';
+  document.body.innerHTML='<main class="wrap content"><section class="panel"><h1 class="page-title">Не удалось подключиться к серверу</h1><p class="page-lead">'+esc(error.message)+'</p><button class="primary" id="retryConnection" type="button">Повторить</button></section></main>';
+  document.querySelector('#retryConnection')?.addEventListener('click',()=>location.reload());
  }
 }
 boot();
