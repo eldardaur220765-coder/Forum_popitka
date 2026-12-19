@@ -170,6 +170,9 @@ async function initDatabase() {
   `);
 
   await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
     ALTER TABLE user_action_limits DROP CONSTRAINT IF EXISTS user_action_limits_action_check;
     ALTER TABLE user_action_limits ADD CONSTRAINT user_action_limits_action_check
       CHECK (action IN ('reply','account_delete','owner_password_reset'));
@@ -367,7 +370,8 @@ function roleAtLeast(actual, required) {
   return (ROLE_LEVEL[actual] ?? -1) >= (ROLE_LEVEL[required] ?? 99);
 }
 function publicUser(row) {
-  return { id: row.id, login: row.login, role: row.role, joined: new Date(row.created_at).getTime() };
+  const avatarVersion = row.avatar_updated_at ? new Date(row.avatar_updated_at).getTime() : 0;
+  return { id: row.id, login: row.login, role: row.role, joined: new Date(row.created_at).getTime(), avatarUrl: row.avatar_mime ? '/api/users/' + encodeURIComponent(row.id) + '/avatar?v=' + avatarVersion : null };
 }
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -376,7 +380,7 @@ function requireAuth(req, res, next) {
   asyncRoute(async (req, res, next) => {
     if (!req.session.userId) return res.status(401).json({ error: 'Требуется вход в аккаунт.' });
     const result = await pool.query(
-      'SELECT id, login, role, created_at FROM users WHERE id=$1',
+      'SELECT id, login, role, created_at, avatar_mime, avatar_updated_at FROM users WHERE id=$1',
       [req.session.userId]
     );
     if (!result.rowCount) {
@@ -715,7 +719,7 @@ app.post('/api/account/delete', requireAuth, asyncRoute(async (req, res) => {
 
 app.get('/api/me', asyncRoute(async (req, res) => {
   if (!req.session.userId) return res.json({ user: null });
-  const result = await pool.query('SELECT id,login,role,created_at FROM users WHERE id=$1', [req.session.userId]);
+  const result = await pool.query('SELECT id,login,role,created_at,avatar_mime,avatar_updated_at FROM users WHERE id=$1', [req.session.userId]);
   res.json({ user: result.rowCount ? publicUser(result.rows[0]) : null });
 }));
 
@@ -739,7 +743,7 @@ app.get('/api/state', asyncRoute(async (req, res) => {
   }
 
   const [users, categories, topics, replies, setting] = await Promise.all([
-    readPage('SELECT id,login,role,created_at FROM users ORDER BY created_at ASC,id ASC LIMIT $1 OFFSET $2', offsets.users, 250),
+    readPage('SELECT id,login,role,created_at,avatar_mime,avatar_updated_at FROM users ORDER BY created_at ASC,id ASC LIMIT $1 OFFSET $2', offsets.users, 250),
     readPage('SELECT id,name,description,created_at FROM categories ORDER BY created_at ASC,id ASC LIMIT $1 OFFSET $2', offsets.categories, 100),
     readPage(`SELECT t.id,t.title,t.body,t.locked,t.reply_min_role,t.created_at,
       t.category_id,c.name AS category,COALESCE(t.author_name,u.login,'Удалённый пользователь') AS author
@@ -901,7 +905,7 @@ app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(
   const role = req.body?.role;
   if (!VALID_ASSIGNABLE_ROLES.includes(role)) return res.status(400).json({ error: 'Некорректная роль. Роль основателя защищена.' });
   const result = await pool.query(
-    "UPDATE users SET role=$1 WHERE id=$2 AND role<>'owner' RETURNING id,login,role,created_at",
+    "UPDATE users SET role=$1 WHERE id=$2 AND role<>'owner' RETURNING id,login,role,created_at,avatar_mime,avatar_updated_at",
     [role, req.params.id]
   );
   if (!result.rowCount) return res.status(404).json({ error: 'Участник не найден или его роль защищена.' });
