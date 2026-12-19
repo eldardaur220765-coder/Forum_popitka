@@ -574,8 +574,14 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     );
     const row = result.rows[0];
     const storedHash = row ? row.password_hash : await dummyPasswordHash;
+    // bcrypt silently truncates input at 72 bytes. For legacy hashes, reject
+    // inputs at or above that boundary rather than accepting an ambiguous prefix.
+    // These affected legacy accounts must have their password reset separately.
+    const legacyInputBlocked = !!row &&
+      !storedHash.startsWith(PASSWORD_HASH_PREFIX) &&
+      Buffer.byteLength(password, 'utf8') >= 72;
     const matches = row
-      ? await verifyPassword(password, storedHash)
+      ? (!legacyInputBlocked && await verifyPassword(password, storedHash))
       : await bcrypt.compare(password, storedHash);
 
     if (!matches) {
@@ -596,6 +602,11 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
         res.set('Retry-After', '900');
         return res.status(429).json({
           error: 'Три неверные попытки. Этот IP-адрес заблокирован на 15 минут.'
+        });
+      }
+      if (legacyInputBlocked) {
+        return res.status(401).json({
+          error: 'Пароль этого аккаунта создан по старой схеме bcrypt. Для безопасного входа требуется сброс пароля основателем.'
         });
       }
       return res.status(401).json({
