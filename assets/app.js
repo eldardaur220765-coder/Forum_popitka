@@ -226,6 +226,16 @@ function forum(){
   $('#reviewTopics').innerHTML=lockedMatches.length?renderTopics(lockedMatches):empty('Темы не найдены','Попробуйте изменить поисковый запрос.');
  });
 }
+function formatReplyBody(body,highlightStatuses=false){
+ const text=String(body??'');
+ if(!highlightStatuses)return esc(text);
+ return text.replace(/отказано|одобрено/giu,(word,offset,source)=>{
+  const isWordCharacter=character=>!!character&&/[\\p{L}\\p{N}_]/u.test(character);
+  if(isWordCharacter(source[offset-1])||isWordCharacter(source[offset+word.length]))return esc(word);
+  const className=word.toLocaleLowerCase('ru')==='отказано'?'reply-status-denied':'reply-status-approved';
+  return '<span class="'+className+'">'+esc(word)+'</span>';
+ });
+}
 function renderReplyMedia(media){
  if(!Array.isArray(media)||!media.length)return '';
  return '<div class="reply-media">'+media.map(item=>{
@@ -244,7 +254,7 @@ function topicPage(){
  const replies=topic.replies.length?topic.replies.map(reply=>{
   const author=userByLogin(reply.author);
   const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
-  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+esc(reply.body)+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
+  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+formatReplyBody(reply.body,!!author&&roleAtLeast(author.role,'senior_admin'))+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
  }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
