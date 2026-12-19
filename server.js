@@ -161,6 +161,12 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS user_action_limits_expiry_idx ON user_action_limits(next_allowed_at);
   `);
 
+  await pool.query(`
+    ALTER TABLE user_action_limits DROP CONSTRAINT IF EXISTS user_action_limits_action_check;
+    ALTER TABLE user_action_limits ADD CONSTRAINT user_action_limits_action_check
+      CHECK (action IN ('reply','account_delete','owner_password_reset'));
+  `);
+
   // Migrate existing role values and add author snapshots before any account can be deleted.
   await pool.query(`
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
@@ -908,6 +914,67 @@ app.patch('/api/users/:id/role', requireAuth, requireRoles('owner'), asyncRoute(
   );
   if (!result.rowCount) return res.status(404).json({ error: 'Участник не найден или его роль защищена.' });
   res.json({ user: publicUser(result.rows[0]) });
+}));
+
+app.patch('/api/users/:id/password', requireAuth, requireRoles('owner'), asyncRoute(async (req, res) => {
+  const ownerPassword = req.body?.ownerPassword;
+  const newPassword = req.body?.newPassword;
+  if (typeof ownerPassword !== 'string' || ownerPassword.length === 0) {
+    return res.status(400).json({ error: 'Введите текущий пароль основателя.' });
+  }
+  if (!validPassword(newPassword)) {
+    return res.status(400).json({ error: 'Новый пароль должен содержать от 10 до 128 символов.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const ownerResult = await client.query(
+      "SELECT id,password_hash FROM users WHERE id=$1 AND role='owner' FOR UPDATE",
+      [req.user.id]
+    );
+    if (!ownerResult.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Только основатель может сбрасывать пароли участников.' });
+    }
+
+    const retryAfter = await claimUserCooldown(client, req.user.id, 'owner_password_reset', 5000);
+    if (retryAfter) {
+      await client.query('COMMIT');
+      res.set('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'Сбрасывать пароли можно не чаще одного раза в 5 секунд. Повторите через ' + retryAfter + ' сек.'
+      });
+    }
+    if (!await verifyPassword(ownerPassword, ownerResult.rows[0].password_hash)) {
+      await client.query('COMMIT');
+      return res.status(401).json({ error: 'Неверный пароль основателя. Пароль участника не изменён.' });
+    }
+
+    const targetResult = await client.query(
+      'SELECT id,role FROM users WHERE id=$1 FOR UPDATE',
+      [req.params.id]
+    );
+    if (!targetResult.rowCount) {
+      await client.query('COMMIT');
+      return res.status(404).json({ error: 'Участник не найден.' });
+    }
+    if (targetResult.rows[0].role === 'owner' || targetResult.rows[0].id === req.user.id) {
+      await client.query('COMMIT');
+      return res.status(403).json({ error: 'Пароль защищённого аккаунта основателя нельзя менять через сброс участника.' });
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    await client.query('UPDATE users SET password_hash=$1 WHERE id=$2', [passwordHash, targetResult.rows[0].id]);
+    await client.query("DELETE FROM user_sessions WHERE sess->>'userId'=$1", [targetResult.rows[0].id]);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-маршрут не найден.' }));
