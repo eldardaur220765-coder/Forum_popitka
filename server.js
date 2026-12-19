@@ -996,8 +996,14 @@ app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html',
   res.sendFile(path.join(__dirname, file));
 });
 app.use((error, req, res, next) => {
-  console.error(error);
   if (res.headersSent) return next(error);
+  if (error?.type === 'entity.too.large' || error?.status === 413) {
+    return res.status(413).json({ error: 'Изображение слишком большое. Максимальный размер аватара — 400 КБ.' });
+  }
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Некорректное тело запроса.' });
+  }
+  console.error(error);
   res.status(500).json({ error: 'Внутренняя ошибка сервера.' });
 });
 
