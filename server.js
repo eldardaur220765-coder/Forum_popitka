@@ -723,6 +723,22 @@ app.get('/api/me', asyncRoute(async (req, res) => {
   res.json({ user: result.rowCount ? publicUser(result.rows[0]) : null });
 }));
 
+app.get('/api/users/:id/avatar', asyncRoute(async (req, res) => {
+  const result = await pool.query('SELECT avatar_data FROM users WHERE id=$1', [req.params.id]);
+  if (!result.rowCount || !result.rows[0].avatar_data) return res.status(404).json({ error: 'Аватар не найден.' });
+  res.set('Content-Type', 'image/jpeg');
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.send(result.rows[0].avatar_data);
+}));
+
+app.put('/api/me/avatar', requireAuth, express.raw({ type: 'image/jpeg', limit: '400kb' }), asyncRoute(async (req, res) => {
+  const image = req.body;
+  if (!Buffer.isBuffer(image) || image.length < 3 || image[0] !== 255 || image[1] !== 216 || image[2] !== 255) return res.status(400).json({ error: 'Выберите изображение JPEG.' });
+  const result = await pool.query('UPDATE users SET avatar_data=$1,avatar_mime=$2,avatar_updated_at=NOW() WHERE id=$3 RETURNING id,login,role,created_at,avatar_mime,avatar_updated_at', [image, 'image/jpeg', req.user.id]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Аккаунт не найден.' });
+  res.json({ user: publicUser(result.rows[0]) });
+}));
 app.get('/api/state', asyncRoute(async (req, res) => {
   const retryAfter = await claimStateReadLimit(req, 120, 60000);
   if (retryAfter) {
