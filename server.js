@@ -452,17 +452,6 @@ app.get('/api/health', asyncRoute(async (req, res) => {
   res.json({ ok: true, service: 'forum-api', database: 'connected' });
 }));
 
-app.get('/api/internal/db-ca-export', asyncRoute(async (req, res) => {
-  // The CA certificate is public by design; it contains no private key.
-  const result = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
-  const ca = String(result.rows[0]?.ca || '').trim();
-  if (!ca.startsWith('-----BEGIN CERTIFICATE-----')) {
-    return res.status(503).json({ error: 'Database CA certificate is unavailable.' });
-  }
-  res.set('Cache-Control', 'no-store, public');
-  res.type('text/plain').send(ca + '\n');
-}));
-
 app.get('/api/setup/status', asyncRoute(async (req, res) => {
   const result = await pool.query("SELECT EXISTS(SELECT 1 FROM users WHERE role='owner') AS has_owner");
   res.json({ setupNeeded: !result.rows[0].has_owner });
@@ -988,6 +977,17 @@ initDatabase().then(async () => {
     cleanupExpiredLimitRecords().catch(error => console.error('Scheduled limit cleanup failed:', error));
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
+  try {
+    const caResult = await pool.query("SELECT pg_read_file('/var/lib/postgresql/data/certs/root.crt') AS ca");
+    const caPem = String(caResult.rows[0]?.ca || '').trim();
+    if (caPem.startsWith('-----BEGIN CERTIFICATE-----')) {
+      console.info('FORUM_POSTGRES_CA_B64=' + Buffer.from(caPem, 'utf8').toString('base64'));
+    } else {
+      console.warn('Temporary Postgres CA retrieval returned no PEM certificate.');
+    }
+  } catch (error) {
+    console.warn('Temporary Postgres CA retrieval skipped:', error.message);
+  }
   app.listen(PORT, '0.0.0.0', () => console.log('Forum server listening on port ' + PORT));
 }).catch(error => {
   console.error('Database initialization failed:', error);
