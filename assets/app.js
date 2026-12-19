@@ -226,6 +226,16 @@ function forum(){
   $('#reviewTopics').innerHTML=lockedMatches.length?renderTopics(lockedMatches):empty('Темы не найдены','Попробуйте изменить поисковый запрос.');
  });
 }
+function renderReplyMedia(media){
+ if(!Array.isArray(media)||!media.length)return '';
+ return '<div class="reply-media">'+media.map(item=>{
+  const id=String(item.id||'');
+  if(!id)return '';
+  const url='/api/reply-media/'+encodeURIComponent(id);
+  const label=item.mimeType==='image/gif'?'GIF':'Изображение';
+  return '<a class="reply-media-item" href="'+url+'" target="_blank" rel="noopener noreferrer" aria-label="Открыть '+label.toLocaleLowerCase('ru')+' в полном размере"><img src="'+url+'" alt="'+label+'" loading="lazy" decoding="async"></a>';
+ }).join('')+'</div>';
+}
 function topicPage(){
  const id=new URLSearchParams(location.search).get('id'),topic=db.topics.find(item=>item.id===id);
  if(!topic){shell('<section class="content"><div class="panel">'+empty('Тема не найдена','Возможно, её удалили или ссылка устарела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');return}
@@ -234,7 +244,7 @@ function topicPage(){
  const replies=topic.replies.length?topic.replies.map(reply=>{
   const author=userByLogin(reply.author);
   const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
-  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+esc(reply.body)+'</p>'+actions+'</article>';
+  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+esc(reply.body)+'</p>'+renderReplyMedia(reply.media)+actions+'</article>';
  }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
@@ -243,7 +253,7 @@ function topicPage(){
  if(topic.locked)replyArea='<div class="notice warning">Тема на рассмотрении. Оставлять новые ответы временно нельзя. Ожидайте: тема будет разблокирована администратором или основателем.</div>';
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
- else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary" type="submit">Отправить ответ</button></form>';
+ else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><div class="reply-media-tools"><input id="replyMediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden><button class="reply-media-pick" id="chooseReplyMedia" type="button">＋ Добавить изображения / GIF</button><button class="reply-media-clear" id="clearReplyMedia" type="button" hidden>Очистить</button><span class="topic-meta">До 3 файлов, каждый не более 5 МБ. JPEG, PNG, WebP, GIF.</span></div><div class="reply-media-previews" id="replyMediaPreviews"></div><div class="reply-media-error danger" id="replyMediaError" role="alert"></div><button class="primary" type="submit">Отправить ответ</button></form>';
  shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+profileName(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel" id="replyList">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
  $('#topicReplyMinRole')?.addEventListener('change',async e=>{
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'PATCH',body:JSON.stringify({replyMinRole:e.target.value})});location.reload()}
@@ -258,14 +268,77 @@ function topicPage(){
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'DELETE'});location.href=category?sectionUrl(category):'forum.html'}
   catch(err){alert(err.message)}
  });
+ const mediaInput=$('#replyMediaInput');
+ const mediaPreviews=$('#replyMediaPreviews');
+ const mediaError=$('#replyMediaError');
+ const clearMediaButton=$('#clearReplyMedia');
+ let previewUrls=[];
+ const releasePreviewUrls=()=>{
+  previewUrls.forEach(url=>URL.revokeObjectURL(url));
+  previewUrls=[];
+ };
+ const clearSelectedMedia=()=>{
+  if(mediaInput)mediaInput.value='';
+  releasePreviewUrls();
+  if(mediaPreviews)mediaPreviews.innerHTML='';
+  if(mediaError)mediaError.textContent='';
+  if(clearMediaButton)clearMediaButton.hidden=true;
+ };
+ $('#chooseReplyMedia')?.addEventListener('click',()=>mediaInput?.click());
+ clearMediaButton?.addEventListener('click',clearSelectedMedia);
+ mediaInput?.addEventListener('change',()=>{
+  clearSelectedMedia();
+  const files=Array.from(mediaInput.files||[]);
+  const accepted=['image/jpeg','image/png','image/webp','image/gif'];
+  if(files.length>3){
+   mediaError.textContent='К одному ответу можно прикрепить не более 3 файлов.';
+   mediaInput.value='';
+   return;
+  }
+  const invalid=files.find(file=>!accepted.includes(file.type)||file.size===0||file.size>5*1024*1024);
+  if(invalid){
+   mediaError.textContent='Выберите JPEG, PNG, WebP или GIF размером не более 5 МБ каждый.';
+   mediaInput.value='';
+   return;
+  }
+  mediaPreviews.innerHTML=files.map(file=>{
+   const url=URL.createObjectURL(file);
+   previewUrls.push(url);
+   return '<div class="reply-media-preview"><img src="'+url+'" alt=""><span>'+esc(file.name)+'</span></div>';
+  }).join('');
+  clearMediaButton.hidden=files.length===0;
+ });
  $('#replyForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
   const form=e.currentTarget;
   const button=form.querySelector('button[type="submit"]');
+  const body=form.elements.body.value.trim();
+  const files=Array.from(mediaInput?.files||[]);
+  if(!body){
+   mediaError.textContent='Введите текст ответа.';
+   return;
+  }
   if(button)button.disabled=true;
+  if(mediaError)mediaError.textContent='';
   try{
-   const body=form.elements.body.value.trim();
-   await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body})});
+   const created=await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body})});
+   try{
+    for(const file of files){
+     await api('/api/replies/'+encodeURIComponent(created.id)+'/media',{
+      method:'POST',
+      body:file,
+      headers:{'Content-Type':file.type}
+     });
+    }
+   }catch(uploadError){
+    try{
+     await api('/api/replies/'+encodeURIComponent(created.id),{method:'DELETE'});
+     throw new Error('Не удалось загрузить изображение. Ответ не был опубликован. '+uploadError.message);
+    }catch(cleanupError){
+     if(cleanupError.message.startsWith('Не удалось загрузить изображение.'))throw cleanupError;
+     throw new Error('Не удалось загрузить изображение; проверьте соединение и обновите тему. '+uploadError.message);
+    }
+   }
    location.reload();
   }catch(err){
    alert(err.message);
@@ -532,7 +605,7 @@ async function refresh(){
  for(const reply of allReplies){
   const topic=topicsById.get(reply.topicId);
   if(topic)topic.replies.push({
-   id:reply.id,authorId:reply.authorId,author:reply.author,body:reply.body,created:reply.created
+   id:reply.id,authorId:reply.authorId,author:reply.author,body:reply.body,media:reply.media||[],created:reply.created
   });
  }
  const account=await accountPromise;
