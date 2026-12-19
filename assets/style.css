@@ -590,3 +590,56 @@ body>.footer{margin-top:auto;flex:0 0 auto}
 .profile-title .page-title.role-name-junior_supervisor{color:#d6e0d9!important}
 .profile-link.role-name-user,
 .profile-title .page-title.role-name-user{color:#c3c8cf!important}
+
+
+/* Reply ownership controls and inline editor */
+.reply-actions{
+ display:flex;
+ align-items:center;
+ gap:8px;
+ flex-wrap:wrap;
+ margin:11px 0 0 55px;
+}
+.reply-actions button{
+ min-height:32px;
+ padding:6px 11px;
+ font-size:11px;
+}
+.reply-edit-form{
+ display:grid;
+ gap:10px;
+ margin:12px 0 0 55px;
+ max-width:760px;
+}
+.reply-edit-form .field{
+ min-height:104px;
+ resize:vertical;
+ line-height:1.6;
+}
+.reply-editor-actions{
+ display:flex;
+ align-items:center;
+ gap:8px;
+ flex-wrap:wrap;
+}
+.reply-editor-actions button{
+ min-height:35px;
+ padding:7px 12px;
+}
+.reply-edit-error{
+ min-height:0;
+ font-size:11px;
+}
+.reply-body{
+ margin:9px 0 0;
+ color:#c7cbd1;
+ font-size:13px;
+ line-height:1.75;
+ white-space:pre-wrap;
+ overflow-wrap:anywhere;
+}
+@media(max-width:680px){
+ .reply-actions,.reply-edit-form{margin-left:0}
+ .reply-actions button{flex:0 0 auto}
+ .reply-edit-form .field{min-height:120px}
+}
