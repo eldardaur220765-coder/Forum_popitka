@@ -701,3 +701,102 @@ body>.footer{margin-top:auto;flex:0 0 auto}
  .reply-actions{margin-left:0;gap:9px}
  .reply-actions .reply-icon-btn{width:32px;min-width:32px;height:32px;min-height:32px}
 }
+
+
+/* Custom confirmation modal for destructive reply actions */
+.app-modal-overlay{
+ position:fixed;
+ inset:0;
+ z-index:10000;
+ display:grid;
+ place-items:center;
+ padding:20px;
+ background:rgba(8,10,13,.76);
+ backdrop-filter:blur(6px);
+ -webkit-backdrop-filter:blur(6px);
+ animation:appModalFadeIn .16s ease-out;
+}
+.app-confirm-modal{
+ width:min(430px,100%);
+ padding:23px;
+ border:1px solid #505660;
+ border-radius:7px;
+ background:#2d3036;
+ color:#e7e9ec;
+ box-shadow:0 24px 80px rgba(0,0,0,.52);
+ animation:appModalPopIn .18s ease-out;
+}
+.app-confirm-heading{
+ display:flex;
+ align-items:flex-start;
+ gap:14px;
+}
+.app-confirm-icon{
+ width:43px;
+ height:43px;
+ flex:0 0 43px;
+ display:grid;
+ place-items:center;
+ border:1px solid #75413f;
+ border-radius:5px;
+ background:#442d30;
+ color:#f07870;
+}
+.app-confirm-icon svg{display:block;width:21px;height:21px}
+.app-confirm-heading h2{
+ margin:1px 0 7px;
+ color:#f1f2f4;
+ font-size:17px;
+ line-height:1.35;
+ font-weight:750;
+}
+.app-confirm-heading p{
+ margin:0;
+ color:#b0b5bd;
+ font-size:12px;
+ line-height:1.65;
+}
+.app-confirm-actions{
+ display:flex;
+ justify-content:flex-end;
+ gap:9px;
+ margin-top:23px;
+}
+.app-confirm-modal .app-confirm-actions button{
+ min-height:39px;
+ padding:8px 14px;
+ border-radius:4px;
+ font-size:12px;
+}
+.app-confirm-modal .app-modal-cancel{
+ border:1px solid #555b64;
+ background:#393e45;
+ color:#e2e5e9;
+}
+.app-confirm-modal .app-modal-cancel:hover{
+ border-color:#737a85;
+ background:#454a53;
+}
+.app-confirm-modal .app-modal-delete{
+ border:1px solid #b83a34;
+ background:#d7463e;
+ color:#fff;
+}
+.app-confirm-modal .app-modal-delete:hover{
+ border-color:#ec554b;
+ background:#ec554b;
+}
+.app-confirm-modal button:focus-visible{
+ outline:2px solid #f08078;
+ outline-offset:3px;
+}
+@keyframes appModalFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes appModalPopIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:480px){
+ .app-confirm-modal{padding:19px}
+ .app-confirm-heading{gap:11px}
+ .app-confirm-actions{margin-top:20px}
+}
+@media(prefers-reduced-motion:reduce){
+ .app-modal-overlay,.app-confirm-modal{animation:none}
+}
