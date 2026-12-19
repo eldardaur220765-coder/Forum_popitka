@@ -28,6 +28,10 @@ const ICON_PATHS={
  people:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
  messages:'<path d="M21 15a4 4 0 0 1-4 4H7l-4 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h6"/>',
  reply:'<path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+ edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+ trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>',
+ copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
+ check:'<path d="m5 12 4 4L19 6"/>',
  shield:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/>',
  star:'<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z"/>',
  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -41,6 +45,24 @@ async function api(url,options={}){
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(data.error||'Ошибка сервера. Попробуйте ещё раз.');
  return data;
+}
+async function copyText(value){
+ const text=String(value??'');
+ if(navigator.clipboard?.writeText){
+  await navigator.clipboard.writeText(text);
+  return;
+ }
+ const field=document.createElement('textarea');
+ field.value=text;
+ field.setAttribute('readonly','');
+ field.style.position='fixed';
+ field.style.opacity='0';
+ field.style.pointerEvents='none';
+ document.body.appendChild(field);
+ field.select();
+ let copied=false;
+ try{copied=document.execCommand('copy')}finally{field.remove()}
+ if(!copied)throw new Error('Не удалось скопировать текст. Проверьте разрешение браузера.');
 }
 let db={users:[],categories:[],topics:[],replyMinRole:'user'};
 let me=null;
@@ -179,7 +201,7 @@ function topicPage(){
  const backUrl=category?sectionUrl(category):'forum.html',backLabel=category?category.name:'Все разделы';
  const replies=topic.replies.length?topic.replies.map(reply=>{
   const author=userByLogin(reply.author);
-  const actions=canManageReply(reply)?'<div class="reply-actions"><button class="btn" type="button" data-edit-reply="'+esc(reply.id)+'">Редактировать</button><button class="danger" type="button" data-delete-reply="'+esc(reply.id)+'">Удалить</button></div>':'';
+  const actions='<div class="reply-actions"><button class="reply-icon-btn" type="button" data-copy-reply="'+esc(reply.id)+'" title="Скопировать ответ" aria-label="Скопировать ответ">'+svgIcon('copy')+'</button>'+(canManageReply(reply)?'<button class="reply-icon-btn" type="button" data-edit-reply="'+esc(reply.id)+'" title="Редактировать ответ" aria-label="Редактировать ответ">'+svgIcon('edit')+'</button><button class="reply-icon-btn reply-delete-btn" type="button" data-delete-reply="'+esc(reply.id)+'" title="Удалить ответ" aria-label="Удалить ответ">'+svgIcon('trash')+'</button>':'')+'</div>';
   return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+esc(reply.body)+'</p>'+actions+'</article>';
  }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
@@ -212,6 +234,27 @@ function topicPage(){
   catch(err){alert(err.message);button.disabled=false}
  });
  $('#replyList')?.addEventListener('click',async e=>{
+  const copyButton=e.target.closest('[data-copy-reply]');
+  if(copyButton){
+   const reply=topic.replies.find(item=>item.id===copyButton.dataset.copyReply);
+   if(!reply)return;
+   try{
+    await copyText(reply.body);
+    copyButton.classList.add('is-copied');
+    copyButton.innerHTML=svgIcon('check');
+    copyButton.title='Скопировано';
+    copyButton.setAttribute('aria-label','Скопировано');
+    setTimeout(()=>{
+     if(!copyButton.isConnected)return;
+     copyButton.classList.remove('is-copied');
+     copyButton.innerHTML=svgIcon('copy');
+     copyButton.title='Скопировать ответ';
+     copyButton.setAttribute('aria-label','Скопировать ответ');
+    },1400);
+   }catch(err){alert(err.message)}
+   return;
+  }
+
   const editButton=e.target.closest('[data-edit-reply]');
   if(editButton){
    const reply=topic.replies.find(item=>item.id===editButton.dataset.editReply);
