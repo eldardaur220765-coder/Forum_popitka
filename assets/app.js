@@ -54,6 +54,7 @@ function canDeleteSection(){return me?.role==='owner'}
 function canManageReplyRule(){return roleAtLeast(me?.role,'moderator')}
 function effectiveReplyRole(topic){return topic?.replyMinRole&&topic.replyMinRole!=='global'?topic.replyMinRole:(db.replyMinRole||'user')}
 function canReply(topic){return !!me&&(ROLE_LEVEL[me.role]??-1)>=(ROLE_LEVEL[effectiveReplyRole(topic)]??0)}
+function canManageReply(reply){return !!me&&!!reply?.authorId&&reply.authorId===me.id}
 function replyRoleName(role){return ROLE_NAMES[role]||'Участник'}
 function roleSelectOptions(value,includeFounder=true){return ROLE_DEFINITIONS.filter(([role])=>includeFounder||role!=='owner').map(([role,label])=>'<option value="'+role+'" '+(value===role?'selected':'')+'>'+label+'</option>').join('')}
 function replyRuleOptions(value){return '<option value="global" '+(value==='global'?'selected':'')+'>Общие настройки форума</option>'+roleSelectOptions(value,true)}
@@ -176,7 +177,11 @@ function topicPage(){
  if(!topic){shell('<section class="content"><div class="panel">'+empty('Тема не найдена','Возможно, её удалили или ссылка устарела.')+'<div style="text-align:center"><a class="btn primary" href="forum.html">К разделам</a></div></div></section>');return}
  const category=db.categories.find(item=>item.id===topic.categoryId);
  const backUrl=category?sectionUrl(category):'forum.html',backLabel=category?category.name:'Все разделы';
- const replies=topic.replies.length?topic.replies.map(reply=>{const author=userByLogin(reply.author);return '<article class="reply-card"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p>'+esc(reply.body)+'</p></article>'}).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
+ const replies=topic.replies.length?topic.replies.map(reply=>{
+  const author=userByLogin(reply.author);
+  const actions=canManageReply(reply)?'<div class="reply-actions"><button class="btn" type="button" data-edit-reply="'+esc(reply.id)+'">Редактировать</button><button class="danger" type="button" data-delete-reply="'+esc(reply.id)+'">Удалить</button></div>':'';
+  return '<article class="reply-card" data-reply-id="'+esc(reply.id)+'"><div class="userline">'+(author?profileAvatar(author):'<span class="avatar">'+letter(reply.author)+'</span>')+'<div><b>'+profileName(reply.author)+'</b><div class="topic-meta">'+dateTime(reply.created)+'</div></div></div><p class="reply-body">'+esc(reply.body)+'</p>'+actions+'</article>';
+ }).join(''):empty('Пока нет ответов','Станьте первым, кто присоединится к обсуждению.');
  const lockButton=canManageTopicLock()?'<button class="btn" type="button" id="toggleTopicLock">'+(topic.locked?'Разблокировать тему':'Заблокировать тему')+'</button>':'';
  const deleteButton=canDeleteTopic()?'<button class="danger" type="button" id="deleteTopic">Удалить тему</button>':'';
  const replyRule=canCreateTopics()?'<section class="panel reply-settings"><h2>Настройки ответов</h2><p class="page-lead">Выберите, с какой роли можно отвечать именно в этой теме.</p><label class="label" for="topicReplyMinRole">Минимальная роль для ответа</label><select class="field" id="topicReplyMinRole">'+replyRuleOptions(topic.replyMinRole||'global')+'</select><div id="topicReplySettingStatus" class="topic-meta" aria-live="polite">'+esc(replyRuleDescription(topic))+'</div></section>':'';
@@ -185,7 +190,7 @@ function topicPage(){
  else if(!currentUser())replyArea='<div class="notice">Чтобы ответить, <a href="login.html"><strong>войдите в аккаунт</strong></a>.</div>';
  else if(!canReply(topic))replyArea='<div class="notice warning">Ответы разрешены начиная с роли: '+esc(replyRoleName(effectiveReplyRole(topic)))+' и выше.</div>';
  else replyArea='<form class="panel form" id="replyForm"><label class="label">Сообщение<textarea class="field" name="body" placeholder="Напишите ответ..." required maxlength="5000"></textarea></label><button class="primary">Отправить ответ</button></form>';
- shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+profileName(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
+ shell('<section class="content"><a class="topic-meta section-back" href="'+backUrl+'">'+svgIcon('back')+' '+esc(backLabel)+'</a><article class="panel topic-detail" style="margin-top:15px"><div class="eyebrow">ТЕМА РАЗДЕЛА</div><div class="topic-heading-line"><h1 class="page-title">'+esc(topic.title)+'</h1>'+(topic.locked?'<span class="locked-mark large" title="Тема заблокирована" aria-label="Тема заблокирована">'+svgIcon('lock')+'</span>':'')+'</div><div class="topic-meta">Автор: '+profileName(topic.author)+' · '+dateTime(topic.created)+'</div><p class="topic-body">'+esc(topic.body)+'</p>'+(lockButton||deleteButton?'<div class="topic-actions">'+lockButton+deleteButton+'</div>':'')+'</article>'+replyRule+'<div class="section-head"><div><h2>Ответы</h2><p>'+topic.replies.length+' сообщений в обсуждении</p></div></div><section class="panel" id="replyList">'+replies+'</section><div class="section-head"><h2>Ваш ответ</h2></div>'+replyArea+'</section>');
  $('#topicReplyMinRole')?.addEventListener('change',async e=>{
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'PATCH',body:JSON.stringify({replyMinRole:e.target.value})});location.reload()}
   catch(err){alert(err.message);location.reload()}
@@ -201,8 +206,61 @@ function topicPage(){
  });
  $('#replyForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
+  const button=e.currentTarget.querySelector('button[type="submit"]');
+  button.disabled=true;
   try{await api('/api/topics/'+encodeURIComponent(topic.id)+'/replies',{method:'POST',body:JSON.stringify({body:e.currentTarget.elements.body.value.trim()})});location.reload()}
-  catch(err){alert(err.message)}
+  catch(err){alert(err.message);button.disabled=false}
+ });
+ $('#replyList')?.addEventListener('click',async e=>{
+  const editButton=e.target.closest('[data-edit-reply]');
+  if(editButton){
+   const reply=topic.replies.find(item=>item.id===editButton.dataset.editReply);
+   if(!reply||!canManageReply(reply))return;
+   const article=editButton.closest('[data-reply-id]');
+   const bodyElement=article?.querySelector('.reply-body');
+   if(!article||!bodyElement)return;
+   bodyElement.outerHTML='<form class="reply-edit-form" data-edit-reply-form="'+esc(reply.id)+'"><label class="label">Текст ответа<textarea class="field" name="body" maxlength="5000" required>'+esc(reply.body)+'</textarea></label><div class="reply-editor-actions"><button class="primary" type="submit">Сохранить</button><button class="btn" type="button" data-cancel-reply-edit>Отмена</button></div><div class="reply-edit-error danger" role="alert"></div></form>';
+   article.querySelector('.reply-actions')?.remove();
+   return;
+  }
+
+  const cancelButton=e.target.closest('[data-cancel-reply-edit]');
+  if(cancelButton){topicPage();return}
+
+  const deleteButton=e.target.closest('[data-delete-reply]');
+  if(!deleteButton)return;
+  const reply=topic.replies.find(item=>item.id===deleteButton.dataset.deleteReply);
+  if(!reply||!canManageReply(reply))return;
+  if(!confirm('Удалить свой ответ?'))return;
+  deleteButton.disabled=true;
+  try{
+   await api('/api/replies/'+encodeURIComponent(reply.id),{method:'DELETE'});
+   await refresh();
+   topicPage();
+  }catch(err){
+   alert(err.message);
+   deleteButton.disabled=false;
+  }
+ });
+ $('#replyList')?.addEventListener('submit',async e=>{
+  const form=e.target.closest('[data-edit-reply-form]');
+  if(!form)return;
+  e.preventDefault();
+  const reply=topic.replies.find(item=>item.id===form.dataset.editReplyForm);
+  if(!reply||!canManageReply(reply)){topicPage();return}
+  const body=form.elements.body.value.trim();
+  const error=form.querySelector('.reply-edit-error');
+  const button=form.querySelector('button[type="submit"]');
+  if(!body){error.textContent='Ответ не может быть пустым.';return}
+  button.disabled=true;
+  try{
+   await api('/api/replies/'+encodeURIComponent(reply.id),{method:'PATCH',body:JSON.stringify({body})});
+   await refresh();
+   topicPage();
+  }catch(err){
+   error.textContent=err.message;
+   button.disabled=false;
+  }
  });
 }
 function createTopic(){
@@ -387,7 +445,7 @@ async function refresh(){
  for(const reply of allReplies){
   const topic=topicsById.get(reply.topicId);
   if(topic)topic.replies.push({
-   id:reply.id,author:reply.author,body:reply.body,created:reply.created
+   id:reply.id,authorId:reply.authorId,author:reply.author,body:reply.body,created:reply.created
   });
  }
  const account=await accountPromise;
