@@ -887,3 +887,14 @@ body>.footer{margin-top:auto;flex:0 0 auto}
  .reply-media-item img{max-height:300px}
  .reply-media-previews{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+
+/* Status words in replies from senior administrators and higher */
+.reply-body .reply-status-denied{
+ color:#e28b88;
+ font-weight:600;
+}
+.reply-body .reply-status-approved{
+ color:#91cba0;
+ font-weight:600;
+}
