@@ -490,7 +490,7 @@ app.get('/api/setup/status', asyncRoute(async (req, res) => {
 app.post('/api/setup/owner', asyncRoute(async (req, res) => {
   const login = String(req.body?.login || '').trim();
   const password = req.body?.password;
-  if (!validLogin(login)) return res.status(400).json({ error: 'Логин: от 3 до 24 символов, буквы, цифры, _ или -.' });
+  if (!validLogin(login)) return res.status(400).json({ error: 'Ник: от 3 до 24 символов, буквы, цифры, _ или -.' });
   if (!validPassword(password)) return res.status(400).json({ error: 'Пароль должен содержать от 10 до 128 символов.' });
 
   const client = await pool.connect();
@@ -506,7 +506,7 @@ app.post('/api/setup/owner', asyncRoute(async (req, res) => {
     const duplicate = await client.query('SELECT id FROM users WHERE login_normalized=$1', [normalized]);
     if (duplicate.rowCount) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Этот логин уже занят.' });
+      return res.status(409).json({ error: 'Этот ник уже занят.' });
     }
     const ipHash = clientIpHash(req);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['ip-action:account_creation:' + ipHash]);
@@ -538,7 +538,7 @@ app.post('/api/setup/owner', asyncRoute(async (req, res) => {
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
   const login = String(req.body?.login || '').trim();
   const password = req.body?.password;
-  if (!validLogin(login)) return res.status(400).json({ error: 'Логин: от 3 до 24 символов, буквы, цифры, _ или -.' });
+  if (!validLogin(login)) return res.status(400).json({ error: 'Ник: от 3 до 24 символов, буквы, цифры, _ или -.' });
   if (!validPassword(password)) return res.status(400).json({ error: 'Пароль должен содержать от 10 до 128 символов.' });
   const owner = await pool.query("SELECT id FROM users WHERE role='owner' LIMIT 1");
   if (!owner.rowCount) return res.status(403).json({ error: 'Сначала основатель должен завершить первоначальную настройку форума.' });
@@ -568,7 +568,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
     res.status(201).json({ user: publicUser(result.rows[0]) });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
-    if (error.code === '23505') return res.status(409).json({ error: 'Этот логин уже занят.' });
+    if (error.code === '23505') return res.status(409).json({ error: 'Этот ник уже занят.' });
     throw error;
   } finally {
     client.release();
@@ -660,7 +660,7 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
         });
       }
       return res.status(401).json({
-        error: 'Неверный логин или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
+        error: 'Неверный ник или пароль. Осталось попыток: ' + (3 - count) + ' из 3.'
       });
     }
 
