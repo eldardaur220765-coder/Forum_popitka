@@ -184,7 +184,7 @@ function topicCard(t){
 }
 function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
- const items=[['index.html','Разделы'],['members.html','Участники']];
+ const items=[['index.html','Разделы'],['members.html','Участники'],['help.html','Помощь']];
  if(u)items.push([profileUrl(u),'Мой профиль','profile.html']);
  if(u?.role==='owner')items.push(['owner.html','Панель основателя']);
  else if(isStaff())items.push(['admin.html','Администрирование']);
@@ -615,6 +615,143 @@ function admin(){
   try{await api('/api/topics/'+encodeURIComponent(topic.id),{method:'DELETE'});await refresh();admin()}catch(err){alert(err.message)}
  });
 }
+function help(){
+ const example='1. Ваш никнейм:\\n2. Ваш возраст:\\n3. Сколько времени готовы уделять группе ежедневно:\\n4. Почему хотите получить эту роль:\\n5. Есть ли опыт работы в составе администрации:';
+ const exampleHtml=esc(example).replace(/\\n/g,'<br>');
+ const completed='1. Ваш никнейм: Ваш ник\\n2. Ваш возраст: Ваш возраст\\n3. Сколько времени готовы уделять группе ежедневно: Ваш ответ\\n4. Почему хотите получить эту роль: Ваш ответ\\n5. Есть ли опыт работы в составе администрации: Ваш ответ';
+ const completedHtml=esc(completed).replace(/\\n/g,'<br>');
+ const stepInfo=[
+  ['Откройте тему с нужной должностью','Перейдите в раздел с заявлениями и откройте тему той роли, на которую собираетесь подать заявление.'],
+  ['Выделите форму подачи','Найдите в сообщении блок «Форма подачи» и выделите весь шаблон от первого до последнего пункта.'],
+  ['Скопируйте шаблон','Нажмите «Копировать» в контекстном меню или используйте сочетание Ctrl + C.'],
+  ['Перейдите к полю ответа','Внизу этой же темы найдите поле для нового ответа и нажмите на него.'],
+  ['Вставьте форму и заполните','Вставьте скопированный шаблон сочетанием Ctrl + V. Заполните каждый пункт своими ответами.'],
+  ['Проверьте и отправьте','Проверьте, что ни один пункт не пропущен, затем нажмите «Отправить ответ».']
+ ];
+ shell('<section class="content help-page"><div class="eyebrow">ЦЕНТР ПОМОЩИ</div><h1 class="page-title">Как подать заявление на роль</h1><p class="page-lead">Посмотрите наглядную демонстрацию: курсор покажет, где найти форму, как скопировать её, вставить в ответ и отправить заполненное заявление.</p><section class="help-video-card"><div class="help-video-heading"><div><span class="help-video-kicker">ПОШАГОВАЯ ДЕМОНСТРАЦИЯ</span><h2>Подача заявления на форуме</h2></div><span class="help-video-duration">00:31</span></div><div class="help-demo-frame" id="helpDemoFrame"><div class="help-browser-chrome"><span class="help-browser-dots"><i></i><i></i><i></i></span><span class="help-browser-address">forum-web-production.up.railway.app / topic.html</span><span class="help-browser-lock">●</span></div><div class="help-demo-app"><div class="help-demo-appbar"><span class="help-demo-logo">МО</span><span class="help-demo-brand">МИНИСТЕРСТВО ОБЩЕНИЯ</span><span class="help-demo-nav">Разделы&nbsp;&nbsp; Участники&nbsp;&nbsp; Помощь</span></div><div class="help-demo-columns"><aside class="help-demo-sidebar"><span>ФОРУМ</span><div>Разделы</div><div class="is-current">Заявления</div><div>Участники</div></aside><div class="help-demo-main" id="helpScene"></div></div></div><div class="help-cursor" id="helpCursor" aria-hidden="true"><svg viewBox="0 0 26 34"><path d="M3 2 3 27 9.5 20.5 14.5 31 19 29 14 18.5 23 18.5Z" fill="#fff" stroke="#17191d" stroke-width="1.8" stroke-linejoin="round"/></svg></div><div class="help-demo-toast" id="helpToast" role="status"></div><div class="help-key-hint" id="helpKeyHint"></div></div><div class="help-player-controls"><button class="help-player-button" id="helpPlay" type="button">Пауза</button><input class="help-seek" id="helpSeek" type="range" min="0" max="31200" step="100" value="0" aria-label="Перемотка демонстрации"><span class="help-player-time" id="helpTime">00:00 / 00:31</span><button class="help-restart" id="helpRestart" type="button" aria-label="Начать сначала">↻</button></div><div class="help-video-footnote">Учебная анимация интерфейса. Никакие реальные ответы не отправляются.</div></section><section class="help-caption-panel"><div class="help-caption-number" id="helpStepNumber">ШАГ 1 ИЗ 6</div><div><h2 id="helpStepTitle">Откройте тему с нужной должностью</h2><p id="helpStepText">Перейдите в раздел с заявлениями и откройте тему той роли, на которую собираетесь подать заявление.</p></div></section><section class="help-steps-section"><h2>Этапы подачи заявления</h2><div class="help-step-grid"><article class="help-step-card"><span>01</span><h3>Откройте тему</h3><p>Выберите тему с названием нужной роли.</p></article><article class="help-step-card"><span>02</span><h3>Скопируйте форму</h3><p>Выделите весь шаблон и скопируйте его.</p></article><article class="help-step-card"><span>03</span><h3>Вставьте в ответ</h3><p>Нажмите на поле ответа и вставьте скопированный текст.</p></article><article class="help-step-card"><span>04</span><h3>Заполните пункты</h3><p>Ответьте на каждый вопрос, сохраняя порядок формы.</p></article><article class="help-step-card"><span>05</span><h3>Отправьте заявление</h3><p>Проверьте текст и нажмите кнопку отправки ответа.</p></article></div></section><div class="help-mobile-note"><span class="help-mobile-note-mark">i</span><p><strong>С телефона:</strong> удерживайте палец на тексте формы, выделите весь шаблон и нажмите «Копировать». Затем удерживайте палец в поле ответа и выберите «Вставить».</p></div></section>');
+
+ const scene=$('#helpScene');
+ const cursor=$('#helpCursor');
+ const toast=$('#helpToast');
+ const keyHint=$('#helpKeyHint');
+ const title=$('#helpStepTitle');
+ const description=$('#helpStepText');
+ const number=$('#helpStepNumber');
+ const playButton=$('#helpPlay');
+ const seek=$('#helpSeek');
+ const timeLabel=$('#helpTime');
+ const progressFill=$('#helpProgressFill');
+ let currentStep=-1;
+ let elapsed=0;
+ let playing=false;
+ let timer=null;
+ let typingTimer=null;
+ const stepDuration=5200;
+ const totalDuration=stepDuration*stepInfo.length;
+ seek.max=String(totalDuration);
+
+ function sourceScene(selected,menu){
+  return '<div class="help-demo-topic-head"><span class="help-demo-label">ТЕМА · ЗАЯВЛЕНИЯ</span><h3>Заявление на должность «Младший Модератор»</h3><p>Ознакомьтесь с формой ниже и скопируйте её для ответа.</p></div><div class="help-demo-post"><div class="help-demo-post-title">Форма подачи:</div><div class="help-demo-template '+(selected?'is-selected':'')+'">'+exampleHtml+'</div>'+(menu?'<div class="help-copy-menu"><span class="help-copy-menu-icon">▢</span><span>Копировать</span><kbd>Ctrl + C</kbd></div>':'')+'</div><div class="help-demo-reply-hint">Поле для ответа находится ниже в этой теме.</div>';
+ }
+ function editorScene(text,complete){
+  return '<div class="help-demo-topic-head"><span class="help-demo-label">ТЕМА · НОВЫЙ ОТВЕТ</span><h3>Ваш ответ</h3><p>Вставьте шаблон и заполните его.</p></div><div class="help-demo-editor-card"><div class="help-demo-editor-label">Сообщение</div><div class="help-demo-textarea '+(complete?'is-filled':'')+'" id="helpTypedText">'+(text?esc(text).replace(/\\n/g,'<br>'):'Нажмите сюда и вставьте скопированную форму…')+'</div><div class="help-demo-editor-footer"><span>Ответ будет опубликован в этой теме</span><span class="help-demo-counter">Текстовый ответ</span></div><div class="help-demo-submit-row">'+(complete?'<span class="help-demo-ready">✓ Форма заполнена</span>':'<span class="help-demo-ready is-muted">Ожидает заполнения</span>')+'<button class="help-demo-submit" type="button">Отправить ответ</button></div></div>';
+ }
+ function setCursor(x,y,click){
+  cursor.classList.remove('is-clicking');
+  cursor.style.left=x+'%';
+  cursor.style.top=y+'%';
+  if(click)setTimeout(()=>{if(currentStep>=0)cursor.classList.add('is-clicking')},1150);
+ }
+ function showToast(message){
+  toast.textContent=message;
+  toast.classList.add('is-visible');
+ }
+ function hideOverlays(){
+  toast.classList.remove('is-visible');
+  keyHint.classList.remove('is-visible');
+  cursor.classList.remove('is-clicking');
+  if(typingTimer){clearInterval(typingTimer);typingTimer=null}
+ }
+ function setScene(index){
+  currentStep=index;
+  hideOverlays();
+  title.textContent=stepInfo[index][0];
+  description.textContent=stepInfo[index][1];
+  number.textContent='ШАГ '+(index+1)+' ИЗ '+stepInfo.length;
+  if(index<=2)scene.innerHTML=sourceScene(index>=1,index>=2);
+  else if(index===3)scene.innerHTML=editorScene('',false);
+  else scene.innerHTML=editorScene(completed,index===5);
+
+  const positions=[[48,57],[50,58],[71,51],[57,76],[58,74],[83,87]];
+  setCursor(positions[index][0],positions[index][1],index===2||index===5);
+
+  if(index===1){
+   setTimeout(()=>{if(currentStep===1)scene.querySelector('.help-demo-template')?.classList.add('is-selecting')},650);
+  }
+  if(index===2){
+   setTimeout(()=>{if(currentStep===2)showToast('Форма скопирована')},2300);
+   setTimeout(()=>{if(currentStep===2){keyHint.textContent='CTRL  +  C';keyHint.classList.add('is-visible')}},900);
+  }
+  if(index===3){
+   setTimeout(()=>{if(currentStep===3)showToast('Нажмите в поле ответа')},1250);
+  }
+  if(index===4){
+   keyHint.textContent='CTRL  +  V';
+   keyHint.classList.add('is-visible');
+   const target=$('#helpTypedText');
+   let count=0;
+   typingTimer=setInterval(()=>{
+    if(currentStep!==4||!target){clearInterval(typingTimer);typingTimer=null;return}
+    count=Math.min(completed.length,count+2);
+    target.innerHTML=esc(completed.slice(0,count)).replace(/\\n/g,'<br>');
+    if(count>=completed.length){clearInterval(typingTimer);typingTimer=null}
+   },34);
+  }
+  if(index===5){
+   setTimeout(()=>{if(currentStep===5)showToast('Ответ отправлен · демонстрация')},2300);
+  }
+ }
+ function formatTime(ms){
+  const seconds=Math.floor(ms/1000);
+  return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+ }
+ function updatePlayer(){
+  seek.value=String(elapsed);
+  timeLabel.textContent=formatTime(elapsed)+' / '+formatTime(totalDuration);
+  seek.style.setProperty('--help-progress',(elapsed/totalDuration*100)+'%');
+ }
+ function pause(){
+  playing=false;
+  if(timer){clearInterval(timer);timer=null}
+  playButton.textContent=elapsed>=totalDuration?'Повторить':'Продолжить';
+ }
+ function play(){
+  if(playing)return;
+  if(elapsed>=totalDuration){elapsed=0;setScene(0)}
+  playing=true;
+  playButton.textContent='Пауза';
+  timer=setInterval(()=>{
+   elapsed=Math.min(totalDuration,elapsed+100);
+   const next=Math.min(stepInfo.length-1,Math.floor(elapsed/stepDuration));
+   if(next!==currentStep)setScene(next);
+   updatePlayer();
+   if(elapsed>=totalDuration)pause();
+  },100);
+ }
+ playButton.addEventListener('click',()=>{if(playing)pause();else play()});
+ $('#helpRestart').addEventListener('click',()=>{pause();elapsed=0;setScene(0);updatePlayer();play()});
+ seek.addEventListener('input',()=>{
+  pause();
+  elapsed=Math.max(0,Math.min(totalDuration,Number(seek.value)||0));
+  const next=Math.min(stepInfo.length-1,Math.floor(elapsed/stepDuration));
+  if(next!==currentStep)setScene(next);
+  updatePlayer();
+ });
+ setScene(0);
+ updatePlayer();
+ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)setTimeout(play,450);
+}
+
 async function refresh(){
  const accountPromise=api('/api/me');
  const merged={users:[],categories:[],topics:[],replyMinRole:'user'};
@@ -680,6 +817,7 @@ async function boot(){
   else if(page==='create-topic.html')createTopic();
   else if(page==='owner.html')owner();
   else if(page==='admin.html')admin();
+  else if(page==='help.html')help();
   else if(page==='account.html')account();
   else if(page==='profile.html')profile();
   else home();
