@@ -699,11 +699,22 @@ function help(){
    transitionTimer=null;
   },220);
  }
- function moveCursor(x,y,click){
-  cursor.classList.remove('is-clicking');
-  cursor.style.left=x+'%';
-  cursor.style.top=y+'%';
-  if(click)setTimeout(()=>{if(currentStep>=0)cursor.classList.add('is-clicking')},820);
+ const cursorTimers=[];
+ function scheduleCursor(x,y,delay=0,click=false){
+  const timer=setTimeout(()=>{
+   if(currentStep<0)return;
+   cursor.classList.remove('is-clicking');
+   cursor.style.left=x+'%';
+   cursor.style.top=y+'%';
+   if(click){
+    const clickTimer=setTimeout(()=>{if(currentStep>=0)cursor.classList.add('is-clicking')},650);
+    cursorTimers.push(clickTimer);
+   }
+  },delay);
+  cursorTimers.push(timer);
+ }
+ function moveCursorPath(points){
+  points.forEach(point=>scheduleCursor(point[0],point[1],point[2]||0,!!point[3]));
  }
  function showToast(message){
   toast.textContent=message;
@@ -713,6 +724,7 @@ function help(){
   toast.classList.remove('is-visible');
   keyHint.classList.remove('is-visible');
   cursor.classList.remove('is-clicking');
+  while(cursorTimers.length)clearTimeout(cursorTimers.pop());
   if(typingTimer){clearInterval(typingTimer);typingTimer=null}
   if(transitionTimer){clearTimeout(transitionTimer);transitionTimer=null}
  }
@@ -726,11 +738,19 @@ function help(){
   if(index===0){scene.innerHTML=screen;scene.classList.remove('help-scene-exit','help-scene-enter')}
   else transitionTo(screen);
 
-  const positions=[
-   [82,69],[82,69],[78,43],[78,43],[75,55],
-   [64,54],[73,50],[55,66],[55,66],[85,87]
+  const cursorPaths=[
+   [[18,34,120,false],[27,43,1050,false]],
+   [[46,48,180,false],[84,74,1080,true]],
+   [[38,35,180,false],[62,52,1180,false],[66,51,2300,false]],
+   [[73,47,260,false],[67,51,1050,true]],
+   [[32,54,180,false],[55,63,1050,false],[68,67,2280,false]],
+   [[28,57,180,false],[47,67,1100,false],[72,77,2220,false]],
+   [[62,69,180,false],[79,66,1000,true],[71,70,2050,false]],
+   [[78,77,180,false],[36,85,1100,false],[53,82,2330,true]],
+   [[41,80,180,false],[58,74,1400,false],[64,78,2600,false]],
+   [[59,77,160,false],[86,88,1250,true]]
   ];
-  moveCursor(positions[index][0],positions[index][1],[1,3,6,7,9].includes(index));
+  moveCursorPath(cursorPaths[index]);
 
   if(index===1){
    setTimeout(()=>{if(currentStep===1){scene.querySelector('.help-applications-card')?.classList.add('is-hovered');showToast('Откройте раздел «Заявления»')}},600);
