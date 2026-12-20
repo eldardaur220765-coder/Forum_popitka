@@ -671,13 +671,13 @@ function help(){
  const totalDuration=stepDuration*steps.length;
  seek.max=String(totalDuration);
 
- function roleCards(){
-  return roles.map((role,index)=>'<div class="help-role-row '+(role==='Младший Модератор'?'is-picked':'')+'"><span class="help-role-index">'+String(index+1).padStart(2,'0')+'</span><span class="help-role-title">'+role+'</span><span class="help-role-arrow">›</span></div>').join('');
+ function roleCards(selected=false){
+  return roles.map((role,index)=>'<div class="help-role-row '+(selected&&role==='Младший Модератор'?'is-picked':'')+'"><span class="help-role-index">'+String(index+1).padStart(2,'0')+'</span><span class="help-role-title">'+role+'</span><span class="help-role-arrow">›</span></div>').join('');
  }
  function homeScene(){
   return '<div class="help-screen help-home-screen"><div class="help-home-hero"><span class="help-home-eyebrow">МЕСТО, ГДЕ ВАЖЕН КАЖДЫЙ ГОЛОС</span><h3>Добро пожаловать в<br><em>Министерство Общения</em></h3><p>Выберите раздел форума, чтобы читать темы и участвовать в обсуждениях.</p><div class="help-home-tags"><span>Уважение</span><span>Открытость</span><span>Общение</span></div></div><div class="help-home-section-title"><div><span>ФОРУМ СООБЩЕСТВА</span><h4>Разделы форума</h4></div><small>Выберите нужный раздел</small></div><div class="help-home-cards"><div class="help-home-card"><span class="help-home-card-icon">01</span><div><strong>Общение</strong><small>Обсуждения и знакомство</small></div><span class="help-card-chevron">›</span></div><div class="help-home-card"><span class="help-home-card-icon">02</span><div><strong>Новости</strong><small>Объявления сообщества</small></div><span class="help-card-chevron">›</span></div><div class="help-home-card help-applications-card"><span class="help-home-card-icon">03</span><div><strong>Заявления</strong><small>Подача заявлений на роли</small></div><span class="help-card-chevron">›</span></div></div></div>';
  }
- function applicationsScene(){
+ function applicationsScene(selected=false){
   return '<div class="help-screen help-list-screen"><div class="help-screen-back">‹ Главная страница</div><div class="help-screen-heading"><span>РАЗДЕЛ ФОРУМА</span><h3>Заявления</h3><p>Выберите тему с названием должности, на которую хотите подать заявление.</p></div><div class="help-role-list">'+roleCards()+'</div><div class="help-list-more">Прокрутите список, чтобы увидеть остальные должности</div></div>';
  }
  function topicScene(selected=false,showCopy=false){
@@ -722,7 +722,7 @@ function help(){
   title.textContent=steps[index][0];
   description.textContent=steps[index][1];
   number.textContent='ШАГ '+(index+1)+' ИЗ '+steps.length;
-  const screen=index<=1?homeScene():index<=3?applicationsScene():index<=6?topicScene(index>=5,index>=6):replyScene(index>=9);
+  const screen=index<=1?homeScene():index===2?applicationsScene(false):index===3?applicationsScene(true):index<=6?topicScene(index>=5,index>=6):replyScene(index>=9);
   if(index===0){scene.innerHTML=screen;scene.classList.remove('help-scene-exit','help-scene-enter')}
   else transitionTo(screen);
 
@@ -736,10 +736,10 @@ function help(){
    setTimeout(()=>{if(currentStep===1){scene.querySelector('.help-applications-card')?.classList.add('is-hovered');showToast('Откройте раздел «Заявления»')}},600);
   }
   if(index===2){
-   setTimeout(()=>{if(currentStep===2){scene.querySelector('.help-role-row.is-picked')?.classList.add('is-hovered');showToast('Выберите нужную должность')}},750);
+   setTimeout(()=>{if(currentStep===2){scene.querySelectorAll('.help-role-row')[3]?.classList.add('is-hovered');showToast('Выберите нужную должность')}},750);
   }
   if(index===3){
-   setTimeout(()=>{if(currentStep===3)showToast('Тема выбранной роли открывается')},700);
+   setTimeout(()=>{if(currentStep===3){scene.querySelector('.help-role-row.is-picked')?.classList.add('is-hovered');showToast('Вы выбрали: Младший Модератор')}},650);
   }
   if(index===4){
    setTimeout(()=>{if(currentStep===4)scene.querySelector('.help-form-demo')?.classList.add('is-highlighted')},600);
