@@ -1175,7 +1175,7 @@ app.patch('/api/users/:id/password', requireAuth, requireRoles('owner'), asyncRo
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-маршрут не найден.' }));
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { dotfiles: 'deny', maxAge: 0 }));
-app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html', '/login.html', '/members.html', '/admin.html', '/owner.html', '/account.html', '/profile.html'], (req, res) => {
+app.get(['/', '/index.html', '/forum.html', '/topic.html', '/create-topic.html', '/login.html', '/members.html', '/admin.html', '/owner.html', '/account.html', '/profile.html', '/help.html'], (req, res) => {
   const file = req.path === '/' ? 'index.html' : req.path.slice(1);
   res.sendFile(path.join(__dirname, file));
 });
