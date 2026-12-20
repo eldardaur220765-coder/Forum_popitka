@@ -1295,11 +1295,13 @@ body.game-mode .links a.active{
 body.game-mode button,
 body.game-mode .btn{
  color:#eaf7ff;
- border:1px solid #365371;
- border-radius:8px;
- background:linear-gradient(180deg,#1b2b42,#111d30);
- box-shadow:0 3px 0 #091321,0 7px 16px rgba(0,0,0,.2);
+ border:1px solid #4b7a99;
+ border-radius:0;
+ background:linear-gradient(135deg,#203b55 0%,#14263d 52%,#101b2d 100%);
+ box-shadow:0 3px 0 #091321,0 7px 16px rgba(0,0,0,.2),inset 0 1px rgba(132,221,255,.12);
  letter-spacing:.025em;
+ clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+ text-shadow:0 0 8px rgba(114,226,255,.12);
 }
 body.game-mode button:hover,
 body.game-mode .btn:hover{
@@ -1540,4 +1542,40 @@ body.game-mode .appearance-status{color:#8dbbd0}
  .appearance-option-preview{height:82px;padding:7px}
  .appearance-option-copy strong{font-size:12px}
  .appearance-option-copy small{font-size:10px}
+}
+
+
+/* Angular game-style controls: chamfered corners and HUD-like detailing */
+body.game-mode button,
+body.game-mode .btn{
+ position:relative;
+ isolation:isolate;
+}
+body.game-mode button:hover,
+body.game-mode .btn:hover{
+ border-color:#54eaff;
+ background:linear-gradient(135deg,#24516a 0%,#172e4b 52%,#1d2147 100%);
+ box-shadow:0 0 0 1px rgba(0,217,245,.14),0 0 19px rgba(0,217,245,.2),inset 0 1px rgba(166,240,255,.2);
+}
+body.game-mode button:active,
+body.game-mode .btn:active{
+ filter:brightness(1.12);
+}
+body.game-mode button.primary,
+body.game-mode .btn.primary,
+body.game-mode .primary{
+ border-radius:0;
+ clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+}
+body.game-mode .mobile-menu{
+ border-radius:0!important;
+ clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,0 calc(100% - 8px),0 8px);
+}
+body.game-mode .auth-tabs button,
+body.game-mode .form button,
+body.game-mode .topic-actions button,
+body.game-mode .moderation-actions button{
+ text-transform:uppercase;
+ letter-spacing:.06em;
+ font-size:11px;
 }
