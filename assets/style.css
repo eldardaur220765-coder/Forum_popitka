@@ -1231,3 +1231,10 @@ body>.footer{margin-top:auto;flex:0 0 auto}
  .help-scene-exit{transition:none}
  .help-home-card,.help-form-demo{transition:none}
 }
+
+.help-form-demo{position:relative}
+.help-copy-menu-new{top:48%;left:58%;min-width:145px;transform:translateY(0);animation:help-menu-in .2s ease-out}
+.help-copy-menu-new kbd{font-family:inherit}
+@media(max-width:680px){
+ .help-copy-menu-new{left:34%;top:53%;min-width:128px}
+}
