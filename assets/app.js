@@ -7,6 +7,18 @@ if(location.hostname.endsWith('.github.io')){
 'use strict';
 
 const $=s=>document.querySelector(s);
+const APPEARANCE_MODE_KEY='ministry_forum_appearance_mode';
+function getAppearanceMode(){
+ try{return localStorage.getItem(APPEARANCE_MODE_KEY)==='game'?'game':'classic'}
+ catch(error){return 'classic'}
+}
+function applyAppearanceMode(mode=getAppearanceMode()){
+ document.body.classList.toggle('game-mode',mode==='game');
+}
+function saveAppearanceMode(mode){
+ try{localStorage.setItem(APPEARANCE_MODE_KEY,mode)}catch(error){}
+ applyAppearanceMode(mode);
+}
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ROLE_DEFINITIONS=[
  ['owner','Основатель'],['proprietor','Владелец'],['deputy_founder','Зам.Основателя'],
@@ -186,10 +198,12 @@ function shell(content){
  const u=currentUser(),page=location.pathname.split('/').pop()||'index.html';
  const items=[['index.html','Разделы'],['members.html','Участники'],['help.html','Помощь']];
  if(u)items.push([profileUrl(u),'Мой профиль','profile.html']);
+ if(u)items.push(['settings.html','Настройки']);
  if(u?.role==='owner')items.push(['owner.html','Панель основателя']);
  else if(isStaff())items.push(['admin.html','Администрирование']);
  const links=items.map(x=>'<a href="'+x[0]+'" class="'+(page===(x[2]||x[0])?'active':'')+'">'+x[1]+'</a>').join('');
  document.body.innerHTML='<header class="top"><div class="wrap nav"><button class="mobile-menu" id="menu" type="button" aria-label="Открыть меню" aria-controls="mainNav" aria-expanded="false">'+svgIcon('menu')+'</button><a class="brand" href="index.html"><span class="logo"><img src="assets/ministry-logo.svg" alt="Эмблема Министерства Общения"></span><span class="brand-copy"><strong>МИНИСТЕРСТВО ОБЩЕНИЯ</strong><small>Сообщество людей и идей</small></span></a><nav class="links" id="mainNav" aria-label="Главная навигация">'+links+'</nav><div class="actions">'+(u?'<a class="muted profile-link '+roleNicknameClass(u)+'" style="font-size:12px" href="'+profileUrl(u)+'">'+esc(u.login)+'</a><button class="btn" id="logout" type="button">Выйти</button>':'<a class="btn primary" href="login.html">Войти</a>')+'</div></div><div class="nav-backdrop" id="navBackdrop" aria-hidden="true"></div></header><main class="wrap">'+content+'</main><footer class="footer"><div class="wrap footer-inner"><strong>Министерство Общения</strong><span>Пространство для общения, идей и взаимной поддержки.</span></div></footer>';
+ applyAppearanceMode();
  $('#logout')?.addEventListener('click',async()=>{try{await api('/api/auth/logout',{method:'POST',body:'{}'})}finally{location.href='index.html'}});
  const menu=$('#menu'),nav=$('#mainNav'),backdrop=$('#navBackdrop');
  const closeMenu=()=>{nav?.classList.remove('show');backdrop?.classList.remove('show');backdrop?.setAttribute('aria-hidden','true');menu?.setAttribute('aria-expanded','false');if(menu)menu.innerHTML=svgIcon('menu');document.body.classList.remove('menu-open')};
@@ -541,6 +555,22 @@ function profile(){
 function account(){
  if(!me){location.href='login.html';return}
  location.replace(profileUrl(me));
+}
+function settings(){
+ if(!me){location.href='login.html';return}
+ const selected=getAppearanceMode();
+ shell('<section class="content settings-page"><a class="topic-meta section-back" href="'+profileUrl(me)+'">'+svgIcon('back')+' Мой профиль</a><div class="eyebrow">ПЕРСОНАЛЬНЫЕ НАСТРОЙКИ</div><h1 class="page-title">Настройки</h1><p class="page-lead">Настройте внешний вид форума. Выбранный режим сохранится на этом устройстве и будет использоваться на всех страницах.</p><section class="panel appearance-panel"><div class="appearance-panel-heading"><div><h2>Оформление</h2><p>Выберите интерфейс, который будет использоваться при посещении форума.</p></div><span class="appearance-status-dot" aria-hidden="true"></span></div><div class="appearance-options" role="group" aria-label="Режим оформления"><button type="button" class="appearance-option '+(selected==='classic'?'is-selected':'')+'" data-appearance-mode="classic" aria-pressed="'+(selected==='classic'?'true':'false')+'"><span class="appearance-option-preview appearance-preview-classic"><span class="appearance-preview-top"></span><span class="appearance-preview-body"><i></i><i></i><i></i></span></span><span class="appearance-option-copy"><strong>Обычный режим</strong><small>Стандартное оформление форума.</small></span><span class="appearance-option-check">'+svgIcon('check')+'</span></button><button type="button" class="appearance-option '+(selected==='game'?'is-selected':'')+'" data-appearance-mode="game" aria-pressed="'+(selected==='game'?'true':'false')+'"><span class="appearance-option-preview appearance-preview-game"><span class="appearance-preview-top"></span><span class="appearance-preview-body"><i></i><i></i><i></i></span><span class="appearance-preview-glow"></span></span><span class="appearance-option-copy"><strong>Game режим</strong><small>Игровой интерфейс с неоновыми акцентами, подсветкой и тёмным фоном.</small></span><span class="appearance-option-check">'+svgIcon('check')+'</span></button></div><p class="appearance-status" id="appearanceStatus" role="status" aria-live="polite">'+(selected==='game'?'Активен Game режим.':'Активно стандартное оформление.')+'</p></section></section>');
+ document.querySelectorAll('[data-appearance-mode]').forEach(button=>button.addEventListener('click',()=>{
+  const mode=button.dataset.appearanceMode==='game'?'game':'classic';
+  saveAppearanceMode(mode);
+  document.querySelectorAll('[data-appearance-mode]').forEach(option=>{
+   const active=option.dataset.appearanceMode===mode;
+   option.classList.toggle('is-selected',active);
+   option.setAttribute('aria-pressed',active?'true':'false');
+  });
+  const status=$('#appearanceStatus');
+  if(status)status.textContent=mode==='game'?'Активен Game режим.':'Активно стандартное оформление.';
+ }));
 }
 function login(){
  shell('<section class="content"><div class="panel auth-card"><div class="eyebrow">РАДЫ ВАС ВИДЕТЬ</div><h1 class="page-title">Ваш аккаунт</h1><p class="page-lead">Войдите, чтобы участвовать в обсуждениях, или создайте новый аккаунт.</p><div id="authContent"><div class="notice">Проверяем состояние форума...</div></div></div></section>');
@@ -904,6 +934,7 @@ async function refresh(){
  me=account.user;
 }
 async function boot(){
+ applyAppearanceMode();
  try{
   await refresh();
   const page=location.pathname.split('/').pop()||'index.html';
@@ -915,6 +946,7 @@ async function boot(){
   else if(page==='owner.html')owner();
   else if(page==='admin.html')admin();
   else if(page==='help.html')help();
+  else if(page==='settings.html')settings();
   else if(page==='account.html')account();
   else if(page==='profile.html')profile();
   else home();
