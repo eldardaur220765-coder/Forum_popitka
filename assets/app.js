@@ -652,6 +652,7 @@ function help(){
  shell('<section class="content help-page"><div class="eyebrow">ЦЕНТР ПОМОЩИ</div><h1 class="page-title">Как подать заявление на роль</h1><p class="page-lead">Посмотрите весь процесс от начала до конца: главная страница, выбор раздела, выбор должности, копирование формы, заполнение и отправка заявления.</p><section class="help-video-card"><div class="help-video-heading"><div><span class="help-video-kicker">ИНТЕРАКТИВНАЯ ВИДЕОДЕМОНСТРАЦИЯ</span><h2>Подача заявления — от главной страницы до отправки</h2></div><span class="help-video-duration">00:45</span></div><div class="help-demo-frame help-demo-frame-wide" id="helpDemoFrame"><div class="help-browser-chrome"><span class="help-browser-dots"><i></i><i></i><i></i></span><span class="help-browser-address">forum-web-production-684b015d.up.railway.app</span><span class="help-browser-lock">●</span></div><div class="help-demo-app"><div class="help-demo-appbar"><span class="help-demo-logo">МО</span><span class="help-demo-brand">МИНИСТЕРСТВО ОБЩЕНИЯ</span><span class="help-demo-nav">Разделы&nbsp;&nbsp; Участники&nbsp;&nbsp; Помощь</span></div><div class="help-demo-main" id="helpScene"></div></div><div class="help-cursor" id="helpCursor" aria-hidden="true"><svg viewBox="0 0 26 34"><path d="M3 2 3 27 9.5 20.5 14.5 31 19 29 14 18.5 23 18.5Z" fill="#fff" stroke="#17191d" stroke-width="1.8" stroke-linejoin="round"/></svg></div><div class="help-demo-toast" id="helpToast" role="status"></div><div class="help-key-hint" id="helpKeyHint"></div></div><div class="help-player-controls"><button class="help-player-button" id="helpPlay" type="button">Пауза</button><input class="help-seek" id="helpSeek" type="range" min="0" max="45000" step="100" value="0" aria-label="Перемотка демонстрации"><span class="help-player-time" id="helpTime">00:00 / 00:45</span><button class="help-restart" id="helpRestart" type="button" aria-label="Начать сначала">↻</button></div><div class="help-video-footnote">Демонстрация показывает пример подачи заявления. Все нажатия и отправка внутри ролика учебные и не публикуют реальный ответ.</div></section><section class="help-caption-panel"><div class="help-caption-number" id="helpStepNumber">ШАГ 1 ИЗ 10</div><div><h2 id="helpStepTitle">Начните с главной страницы</h2><p id="helpStepText">Откройте форум «Министерство Общения» и найдите раздел «Заявления».</p></div></section><section class="help-steps-section"><h2>Что будет показано</h2><div class="help-step-grid help-step-grid-wide"><article class="help-step-card"><span>01</span><h3>Главная страница</h3><p>Открытие форума и поиск нужного раздела.</p></article><article class="help-step-card"><span>02</span><h3>Раздел заявлений</h3><p>Переход к списку доступных должностей.</p></article><article class="help-step-card"><span>03</span><h3>Выбор роли</h3><p>Открытие темы с нужной должностью.</p></article><article class="help-step-card"><span>04</span><h3>Копирование</h3><p>Выделение и копирование формы подачи.</p></article><article class="help-step-card"><span>05</span><h3>Отправка</h3><p>Вставка, заполнение и публикация ответа.</p></article></div></section><div class="help-mobile-note"><span class="help-mobile-note-mark">i</span><p><strong>С телефона:</strong> удерживайте палец на названии нужного раздела или темы, чтобы открыть её. Для копирования удерживайте палец на форме, выделите весь текст и нажмите «Копировать». Затем удерживайте палец в поле ответа и выберите «Вставить».</p></div></section>');
 
  const scene=$('#helpScene');
+ const frame=$('#helpDemoFrame');
  const cursor=$('#helpCursor');
  const toast=$('#helpToast');
  const keyHint=$('#helpKeyHint');
@@ -700,21 +701,28 @@ function help(){
   },220);
  }
  const cursorTimers=[];
- function scheduleCursor(x,y,delay=0,click=false){
+ function scheduleCursorTo(selector,delay=0,click=false,anchor='center'){
   const timer=setTimeout(()=>{
    if(currentStep<0)return;
+   const target=scene.querySelector(selector);
+   if(!target||!frame)return;
+   const targetRect=target.getBoundingClientRect();
+   const frameRect=frame.getBoundingClientRect();
+   let x=targetRect.left+targetRect.width/2;
+   let y=targetRect.top+targetRect.height/2;
+   if(anchor==='start'){x=targetRect.left+8;y=targetRect.top+Math.min(14,targetRect.height/2)}
+   if(anchor==='end'){x=targetRect.right-8;y=targetRect.bottom-Math.min(10,targetRect.height/2)}
+   if(anchor==='top'){x=targetRect.left+targetRect.width/2;y=targetRect.top+5}
+   if(anchor==='bottom'){x=targetRect.left+targetRect.width/2;y=targetRect.bottom-5}
    cursor.classList.remove('is-clicking');
-   cursor.style.left=x+'%';
-   cursor.style.top=y+'%';
+   cursor.style.left=(x-frameRect.left-frame.clientLeft-3)+'px';
+   cursor.style.top=(y-frameRect.top-frame.clientTop-2)+'px';
    if(click){
     const clickTimer=setTimeout(()=>{if(currentStep>=0)cursor.classList.add('is-clicking')},650);
     cursorTimers.push(clickTimer);
    }
   },delay);
   cursorTimers.push(timer);
- }
- function moveCursorPath(points){
-  points.forEach(point=>scheduleCursor(point[0],point[1],point[2]||0,!!point[3]));
  }
  function showToast(message){
   toast.textContent=message;
@@ -739,18 +747,20 @@ function help(){
   else transitionTo(screen);
 
   const cursorPaths=[
-   [[18,34,120,false],[27,43,1050,false]],
-   [[46,48,180,false],[84,74,1080,true]],
-   [[38,35,180,false],[62,52,1180,false],[66,51,2300,false]],
-   [[73,47,260,false],[67,51,1050,true]],
-   [[32,54,180,false],[55,63,1050,false],[68,67,2280,false]],
-   [[28,57,180,false],[47,67,1100,false],[72,77,2220,false]],
-   [[62,69,180,false],[79,66,1000,true],[71,70,2050,false]],
-   [[78,77,180,false],[36,85,1100,false],[53,82,2330,true]],
-   [[41,80,180,false],[58,74,1400,false],[64,78,2600,false]],
-   [[59,77,160,false],[86,88,1250,true]]
+   [['.help-home-section-title',420,false,'center'],['.help-applications-card',1650,false,'center']],
+   [['.help-applications-card',280,true,'center']],
+   [['.help-role-row:nth-child(4)',320,false,'center']],
+   [['.help-role-row.is-picked',320,true,'center']],
+   [['.help-form-demo',360,false,'center']],
+   [['.help-form-lines',320,false,'start'],['.help-form-lines',1550,false,'end']],
+   [['.help-copy-menu',360,true,'center']],
+   [['.help-reply-textarea',320,true,'center']],
+   [['.help-reply-textarea',320,false,'center']],
+   [['.help-demo-submit',320,true,'center']]
   ];
-  moveCursorPath(cursorPaths[index]);
+  cursorPaths[index].forEach(([selector,delay,click,anchor])=>{
+   scheduleCursorTo(selector,delay,click,anchor);
+  });
 
   if(index===1){
    setTimeout(()=>{if(currentStep===1){scene.querySelector('.help-applications-card')?.classList.add('is-hovered');showToast('Откройте раздел «Заявления»')}},600);
