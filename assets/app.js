@@ -680,8 +680,8 @@ function help(){
  function applicationsScene(){
   return '<div class="help-screen help-list-screen"><div class="help-screen-back">‹ Главная страница</div><div class="help-screen-heading"><span>РАЗДЕЛ ФОРУМА</span><h3>Заявления</h3><p>Выберите тему с названием должности, на которую хотите подать заявление.</p></div><div class="help-role-list">'+roleCards()+'</div><div class="help-list-more">Прокрутите список, чтобы увидеть остальные должности</div></div>';
  }
- function topicScene(){
-  return '<div class="help-screen help-topic-screen"><div class="help-screen-back">‹ Заявления</div><div class="help-topic-title"><span>ТЕМА РАЗДЕЛА</span><h3>Заявление на должность «Младший Модератор»</h3><small>Автор: Администрация · Форма для кандидатов</small></div><div class="help-topic-intro">Здравствуйте! Здесь вы можете подать заявление на роль Младшего Модератора. Перед подачей заявления внимательно ознакомьтесь с требованиями.</div><div class="help-form-demo"><div class="help-form-heading">Форма подачи:</div><div class="help-form-lines">'+formLines.map(line=>'<div>'+line+'</div>').join('')+'</div></div><div class="help-topic-scroll-note">Ниже находится поле для ответа</div></div>';
+ function topicScene(selected=false,showCopy=false){
+  return '<div class="help-screen help-topic-screen"><div class="help-screen-back">‹ Заявления</div><div class="help-topic-title"><span>ТЕМА РАЗДЕЛА</span><h3>Заявление на должность «Младший Модератор»</h3><small>Автор: Администрация · Форма для кандидатов</small></div><div class="help-topic-intro">Здравствуйте! Здесь вы можете подать заявление на роль Младшего Модератора. Перед подачей заявления внимательно ознакомьтесь с требованиями.</div><div class="help-form-demo '+(selected?'is-highlighted':'')+'"><div class="help-form-heading">Форма подачи:</div><div class="help-form-lines '+(selected?'is-selecting':'')+'">'+formLines.map(line=>'<div>'+line+'</div>').join('')+'</div>'+(showCopy?'<div class="help-copy-menu help-copy-menu-new"><span class="help-copy-menu-icon">▢</span><span>Копировать</span><kbd>Ctrl + C</kbd></div>':'')+'</div><div class="help-topic-scroll-note">Ниже находится поле для ответа</div></div>';
  }
  function replyScene(filled){
   return '<div class="help-screen help-reply-screen"><div class="help-screen-back">‹ Заявления / Младший Модератор</div><div class="help-reply-heading"><span>ВАШ ОТВЕТ</span><h3>Оставить ответ в теме</h3><p>Вставьте скопированную форму и заполните её.</p></div><div class="help-reply-editor"><div class="help-reply-editor-label">Сообщение</div><div class="help-reply-textarea '+(filled?'is-filled':'')+'" id="helpTypedText">'+(filled?filledText.split('\n').map(line=>'<div>'+line+'</div>').join(''):'Нажмите сюда и вставьте скопированную форму…')+'</div><div class="help-reply-bottom"><span>Текст ответа</span><span>0 / 5000</span></div><div class="help-reply-send-row"><span class="help-reply-status '+(filled?'is-ready':'')+'">'+(filled?'✓ Все пункты заполнены':'Ожидает заполнения')+'</span><button class="help-demo-submit" type="button">Отправить ответ</button></div></div></div>';
@@ -722,9 +722,9 @@ function help(){
   title.textContent=steps[index][0];
   description.textContent=steps[index][1];
   number.textContent='ШАГ '+(index+1)+' ИЗ '+steps.length;
-  const screens=[homeScene(),homeScene(),applicationsScene(),applicationsScene(),topicScene(),topicScene(),topicScene(),replyScene(false),replyScene(false),replyScene(true)];
-  if(index===0)scene.innerHTML=screens[index];
-  else transitionTo(screens[index]);
+  const screen=index<=1?homeScene():index<=3?applicationsScene():index<=6?topicScene(index>=5,index>=6):replyScene(index>=9);
+  if(index===0){scene.innerHTML=screen;scene.classList.remove('help-scene-exit','help-scene-enter')}
+  else transitionTo(screen);
 
   const positions=[
    [82,69],[82,69],[78,43],[78,43],[75,55],
