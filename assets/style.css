@@ -1685,3 +1685,17 @@ body.game-mode .btn:focus-visible{
  body.game-mode button,
  body.game-mode .btn{transition:none}
 }
+
+
+/* Match the thick Game HUD outline across primary and secondary controls. */
+body.game-mode button::after,
+body.game-mode .btn::after{
+ inset:4px;
+ clip-path:polygon(7px 0,calc(100% - 19px) 0,calc(100% - 11px) 7px,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,19px 100%,11px calc(100% - 7px),0 calc(100% - 7px),0 7px);
+}
+body.game-mode button.primary::after,
+body.game-mode .btn.primary::after,
+body.game-mode .primary::after{
+ inset:4px;
+ clip-path:polygon(7px 0,calc(100% - 19px) 0,calc(100% - 11px) 7px,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,19px 100%,11px calc(100% - 7px),0 calc(100% - 7px),0 7px);
+}
